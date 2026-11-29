@@ -157,9 +157,9 @@ export function validateNavigationUrl(rawUrl: string, currentUrl?: string): stri
 export class CdpSessionManager {
   private static instance: CdpSessionManager | null = null;
 
-  public browser: Browser | null = null;
-  public context: BrowserContext | null = null;
-  public page: Page | null = null;
+  private browser: Browser | null = null;
+  private context: BrowserContext | null = null;
+  private page: Page | null = null;
   private cdpUrl = 'http://localhost:9222';
 
   public readonly telemetry = new TelemetryStore();

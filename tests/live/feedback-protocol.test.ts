@@ -5,6 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSpectorServer } from '../../src/index.js';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { readSessionManagerState } from '../helpers/cdp-session-manager.js';
 import { coreToolNames } from '../tool-contract.js';
 
 let browser: Browser;
@@ -31,7 +32,7 @@ afterAll(async () => { await client?.close(); await manager.disconnect(); await 
 test('actual CDP new tabs, popup, reattach and target closure preserve explicit selection', async () => {
   const a = await manager.ensurePage();
   await a.setContent('<a href="about:blank" target="_blank">Open</a>');
-  const b = await manager.context!.newPage();
+  const b = await readSessionManagerState(manager).context!.newPage();
   expect(await manager.ensurePage()).toBe(a);
   const popupEvent = a.waitForEvent('popup'); await a.locator('a').click(); const popup = await popupEvent;
   expect(await manager.ensurePage()).toBe(a);
@@ -116,7 +117,7 @@ test('over-budget cached images preserve pins and metadata-only recovery works',
   expect(manager.pins.isEmpty()).toBe(true);
 });
 
-test('built artifact exposes the 5 core tools and performs responsive captures through MCP', async () => {
+test('built artifact exposes the 6 core tools and performs responsive captures through MCP', async () => {
   const { createSpectorServer: createBuiltServer } = await import('../../dist/index.js');
   for (const createServer of [createSpectorServer, createBuiltServer]) {
     const srv = createServer();

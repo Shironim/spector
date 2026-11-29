@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { extractCompressedDom } from '../../src/analyzers/dom-compressor.js';
 import { runTokenAudit } from '../../src/analyzers/token-audit.js';
 import { explainCssCascade } from '../../src/analyzers/cdp-styles.js';
@@ -12,7 +13,7 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close(); });
 
 async function pick(manager: CdpSessionManager, page: Page, role: 'target' | 'reference') {
-  manager.page = page;
+  seedSessionManager(manager, { page });
   const pending = manager.pickElement({role,includeScreenshot:false,includeHoverState:true,timeoutMs:5000});
   await page.locator('[data-spector-picker="toolbar"]').waitFor({ state: 'visible', timeout: 2000 });
   await page.locator('#target').click();
@@ -34,7 +35,7 @@ test('real hover snapshots survive cross-tab comparison but stale active evidenc
     const crossTab = await manager.getLastPicked({includeHoverState:true});
     expect(crossTab!.pins[0].hoverState).toEqual(target.hoverState);
     expect(crossTab!.comparison?.hoverDiffs?.backgroundColor).toEqual({target:'rgb(255, 0, 0)',reference:'rgb(0, 0, 255)'});
-    manager.page = a;
+    seedSessionManager(manager, { page: a });
     await a.locator('#target').evaluate(el => { el.outerHTML='<button id="target">Replacement</button>'; });
     const stale = await manager.getLastPicked({includeHoverState:true,includeFocusState:true});
     expect(stale!.pins[0].enrichment?.hover?.status).toBe('stale');

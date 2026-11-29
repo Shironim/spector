@@ -7,6 +7,7 @@ import {
 } from '../../src/analyzers/pin-forensics.js';
 import { PinStore } from '../../src/browser/pin-store.js';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { createSpectorServer } from '../../src/index.js';
 import type { PickedElementInfo } from '../../src/types.js';
 
@@ -138,7 +139,7 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
       }
     } as any;
 
-    manager.page = fakePage;
+    seedSessionManager(manager, { page: fakePage });
     manager.ensurePage = async () => fakePage;
 
     const server = createSpectorServer(manager);

@@ -1,5 +1,6 @@
 import { expect, test, spyOn } from 'bun:test';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { failSafeResponse } from '../../src/utils/mcp-response.js';
 import { instrumentHandler, sanitizeArgs } from '../../src/utils/tool-instrument.js';
 import { logger } from '../../src/utils/logger.js';
@@ -17,7 +18,7 @@ test('CDP element capture timeout detaches the owning session', async () => {
     context: () => ({ newCDPSession: async () => ({ send: () => new Promise(() => {}), detach: async () => { detached++; } }) })
   };
   const manager = new CdpSessionManager();
-  manager.page = page as any;
+  seedSessionManager(manager, { page: page as any });
   await expect(manager.captureScreenshotBuffer(page as any, { selector: '#target', timeoutMs: 20 })).rejects.toMatchObject({ code: 'OPERATION_TIMEOUT' });
   expect(detached).toBe(1);
 });

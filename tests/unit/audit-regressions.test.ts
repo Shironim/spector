@@ -2,6 +2,7 @@ import { describe, it } from 'bun:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { extractCompressedDom } from '../../src/analyzers/dom-compressor.js';
 import { escapeTailwindSelector } from '../../src/utils/selector.js';
 import { sanitizeArgs } from '../../src/utils/tool-instrument.js';
@@ -183,13 +184,15 @@ describe('Spector v2 Security & Reliability Invariants', () => {
     assert.equal(page.handlers.get('console')!.length, 1);
 
     let disconnected = false;
-    manager.browser = {
-      isConnected: () => true,
-      close: async () => {
-        disconnected = true;
-      }
-    };
-    manager.page = page;
+    seedSessionManager(manager, {
+      browser: {
+        isConnected: () => true,
+        close: async () => {
+          disconnected = true;
+        }
+      },
+      page
+    });
     await manager.disconnect();
 
     await page.handlers.get('console')![0]?.({
@@ -205,7 +208,7 @@ describe('Spector v2 Security & Reliability Invariants', () => {
   it('F07: starts telemetry when navigation leaves a Chrome internal page', async () => {
     const manager: any = new CdpSessionManager();
     const page = pageStub('chrome://new-tab-page/');
-    manager.page = page;
+    seedSessionManager(manager, { page });
     manager.ensurePage = async () => page;
     manager.setupPageListeners(page);
 

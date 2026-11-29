@@ -4,6 +4,7 @@ import { runLayoutForensics } from '../../src/analyzers/layout-forensics.js';
 import { runTokenAudit } from '../../src/analyzers/token-audit.js';
 import { extractCompressedDom } from '../../src/analyzers/dom-compressor.js';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { OVERLAY_ENGINE_SCRIPT } from '../../src/browser/overlay-script.js';
 
 let browser: Browser;
@@ -45,7 +46,7 @@ test('finding and variable caps are distinct from element coverage',async()=>{
 });
 
 test('large screenshots are rejected before capture and the page remains usable',async()=>{
- const page=await browser.newPage();const manager=new CdpSessionManager();manager.page=page;
+ const page=await browser.newPage();const manager=new CdpSessionManager();seedSessionManager(manager,{page});
  try{
   await page.setContent('<main style="height:50000px">Huge page</main>');
   await expect(manager.captureScreenshotBuffer(page,{fullPage:true})).rejects.toMatchObject({code:'RESOURCE_LIMIT_EXCEEDED'});
@@ -54,7 +55,7 @@ test('large screenshots are rejected before capture and the page remains usable'
 });
 
 test('deadline retains render ownership and navigation tracking until cleanup',async()=>{
- const page=await browser.newPage({viewport:{width:1111,height:777}});const manager=new CdpSessionManager();manager.page=page;
+ const page=await browser.newPage({viewport:{width:1111,height:777}});const manager=new CdpSessionManager();seedSessionManager(manager,{page});
  let release!:()=>void;const gate=new Promise<void>(r=>release=r);
  let ready!:()=>void;const started=new Promise<void>(r=>ready=r);
  try{
@@ -71,7 +72,7 @@ test('deadline retains render ownership and navigation tracking until cleanup',a
 },15000);
 
 test('picker queue prevents an eleventh selection instead of losing the accepted batch',async()=>{
- const page=await browser.newPage();const manager=new CdpSessionManager();manager.page=page;
+ const page=await browser.newPage();const manager=new CdpSessionManager();seedSessionManager(manager,{page});
  try{
   await page.setContent('<button id="target" style="margin:100px;padding:20px">Target</button>');
   const pending=manager.pickElement({role:'pin',includeScreenshot:false,timeoutMs:10000});
@@ -110,7 +111,7 @@ test('hotkey binding failures show failure instead of a success toast',async()=>
 },10000);
 
 test('coverage extraction and validated picker work on a strict-CSP page',async()=>{
- const page=await browser.newPage();const manager=new CdpSessionManager();manager.page=page;
+ const page=await browser.newPage();const manager=new CdpSessionManager();seedSessionManager(manager,{page});
  try{
   await page.route('http://csp.test/**',route=>route.fulfill({headers:{'content-security-policy':"default-src 'none'; script-src 'none'; style-src 'unsafe-inline'",'content-type':'text/html'},body:'<button id="target" style="margin:100px;padding:20px">CSP Target</button>'}));
   await page.goto('http://csp.test/');

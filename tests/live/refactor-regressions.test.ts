@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { chromium, type Browser } from 'playwright-core';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { explainCssCascade, extractPseudoStateDelta } from '../../src/analyzers/cdp-styles.js';
 import { runTokenAudit } from '../../src/analyzers/token-audit.js';
 
@@ -18,7 +19,7 @@ afterAll(async () => { await browser?.close(); });
 test('A01: Alt+P Queue sends two pins and their notes exactly once', async () => {
   const page = await browser.newPage();
   const manager = new CdpSessionManager();
-  manager.page = page;
+  seedSessionManager(manager, { page });
   try {
     await page.setContent('<style>body{padding-top:120px}button{width:120px;height:60px}</style><button id="one">One</button><button id="two">Two</button>');
     await page.evaluate(() => {
@@ -112,7 +113,7 @@ test('A04: tokens resolve active computed custom properties and cap :root variab
 test('A05: breakpoint audits restore actual render metrics on success and runner failure', async () => {
   const page = await browser.newPage({ viewport: { width: 1111, height: 777 }, deviceScaleFactor: 2 });
   const manager = new CdpSessionManager();
-  manager.page = page;
+  seedSessionManager(manager, { page });
   const metrics = () => page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio }));
   try {
     await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><div>Viewport</div>');
@@ -128,7 +129,7 @@ test('A05: breakpoint audits restore actual render metrics on success and runner
 test('A05: native viewport stays unmanaged and restores scroll after audit', async () => {
   const page = await browser.newPage({ viewport: null });
   const manager = new CdpSessionManager();
-  manager.page = page;
+  seedSessionManager(manager, { page });
   const metrics = () => page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio, scroll: scrollY }));
   try {
     await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><div style="height:3000px">Native viewport</div>');

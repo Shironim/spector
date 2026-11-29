@@ -1,6 +1,7 @@
 import { describe, it } from 'bun:test';
 import assert from 'node:assert/strict';
 import { CdpSessionManager, extractCdpPort, validateCdpEndpoint } from '../../src/browser/cdp-session.js';
+import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { PinStore } from '../../src/browser/pin-store.js';
 import { TelemetryStore, sanitizeNetworkPathname } from '../../src/browser/telemetry-store.js';
 import { SpectorError } from '../../src/utils/mcp-response.js';
@@ -203,7 +204,7 @@ describe('CdpSessionManager & TelemetryStore Invariants', () => {
       evaluate: async () => ({ width: 1024, height: 768, deviceScaleFactor: 1, screenWidth: 1024, screenHeight: 768, scrollX: 0, scrollY: 0 }),
       context: () => ({ newCDPSession: async () => fakeCdp })
     };
-    manager.page = fakePage;
+    seedSessionManager(manager, { page: fakePage });
 
     const first = manager.withBreakpointMetrics(['mobile'], async (bp) => {
       events.push(`start:1:${bp}`);
@@ -245,7 +246,7 @@ describe('CdpSessionManager & TelemetryStore Invariants', () => {
       },
       detach: async () => { detachCount++; }
     };
-    manager.page = {
+    seedSessionManager(manager, { page: {
       url: () => "http://fixture.test/",
       on: () => {}, off: () => {},
       isClosed: () => false,
@@ -253,7 +254,7 @@ describe('CdpSessionManager & TelemetryStore Invariants', () => {
       evaluate: async () => ({ width: 1024, height: 768, deviceScaleFactor: 1, screenWidth: 1024, screenHeight: 768, scrollX: 0, scrollY: 0 }),
       waitForTimeout: async () => {},
       context: () => ({ newCDPSession: async () => cdp })
-    } as any;
+    } as any });
     await assert.rejects(manager.withBreakpointMetrics(['mobile'], async () => { throw new Error('runner failed'); }), (error: any) => {
       assert.ok(error instanceof AggregateError);
       assert.deepEqual(error.errors.map((cause: Error) => cause.message), ['runner failed', 'CDP restore failed']);
@@ -298,9 +299,11 @@ describe('CdpSessionManager & TelemetryStore Invariants', () => {
       { targetId: 'iframe-1', type: 'iframe', title: 'Book Meeting', url: 'https://calendar.google.com/calendar/appointments/schedules/abc' }
     );
 
-    manager.browser = { isConnected: () => true, close: async () => {} } as any;
-    manager.context = { pages: () => [hijackedPage, leakedIframe] } as any;
-    manager.page = hijackedPage;
+    seedSessionManager(manager, {
+      browser: { isConnected: () => true, close: async () => {} } as any,
+      context: { pages: () => [hijackedPage, leakedIframe] } as any,
+      page: hijackedPage
+    });
 
     const tabs = await manager.listTabs();
     assert.equal(tabs.length, 1);
