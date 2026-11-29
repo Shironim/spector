@@ -33,7 +33,7 @@ describe('Spector CLI', () => {
     }
   });
 
-  it('exposes the 5 core tools over stdio MCP for serve and bare alias', async () => {
+  it('exposes the 6 core tools over stdio MCP for serve and bare alias', async () => {
     for (const args of [[entry, 'serve'], [entry]]) {
       const transport = new StdioClientTransport({ command: process.execPath, args, stderr: 'pipe' });
       const client = new Client({ name: 'cli-core-tools', version: '1.0.0' });

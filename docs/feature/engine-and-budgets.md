@@ -30,7 +30,7 @@ During agent browser operations, Spector displays a non-blocking corner badge (`
 ## 3. Target Validation & Metadata
 
 Every read/capture operation records metadata with a session-local `targetId`, sanitized URL (query values, credentials, and fragments redacted), actual render dimensions, and timestamp:
-- **Main-Frame Navigation Guard:** Read operations (`spector_get_dom_tree`, `spector_capture_screenshot`, `spector_diagnose`) reject observed main-frame navigation, including a reload to the same URL.
+- **Main-Frame Navigation Guard:** `spector_capture_screenshot` and `spector_diagnose` reject observed main-frame navigation, including a reload to the same URL.
 - **Target Closure:** If the selected tab closes, dependent operations return `TARGET_CHANGED`.
 
 ---
@@ -59,9 +59,9 @@ All tool handlers use `instrumentHandler` and `failSafeResponse`, returning stru
 
 ## 6. Local and Release Verification
 
-- `bun test tests/unit` checks unit and profile contracts, including missing-executable recovery in a separate Linux process.
-- `bunx --no-install tsc --noEmit` checks source types.
-- `bun run test:regressions` builds a fresh `dist` and runs browser regression tests, including source/artifact tool-name contracts for `forensics` (7 tools) and `full` (10 tools). Tests requiring interactions select `full` explicitly.
+- `bun test tests/unit` checks unit tests and the six-tool MCP contract, including missing-executable recovery in a separate Linux process.
+- `bun run build:tsc` checks source types.
+- `bun run test:regressions` builds a fresh `dist` and runs the browser regression tests.
 - Browser tests launch disposable headless Chrome instances. Set `SPECTOR_TEST_CHROME` to the test browser executable; local fallback is `/usr/bin/google-chrome`.
-- The separate `bun run test:live` script targets physical Chrome CDP on port `9222` (auto-launch allowed) and selects the `full` profile. It navigates/interacts with that browser and is not part of the disposable regression gate.
+- The separate `bun run test:live` script targets physical Chrome CDP on port `9222` (auto-launch allowed). It navigates and interacts with that browser and is not part of the disposable regression gate.
 - The release workflow installs Chromium for the locked Playwright dependency in a Linux browser-regression job. Publishing depends on both that gate and the platform binary build matrix. This does not establish browser runtime parity on macOS/Windows; matrix smoke checks cover version/help startup there.

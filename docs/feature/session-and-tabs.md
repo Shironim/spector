@@ -1,10 +1,10 @@
-# Feature SSOT: Session, Tabs & Navigation (`spector_attach`, `spector_tabs`, `spector_navigate`)
+# Feature SSOT: Session, Tabs & Navigation (`spector_attach`, `spector_tabs`)
 
 Source: [src/tools/session.ts](../../src/tools/session.ts), [src/browser/cdp-session.ts](../../src/browser/cdp-session.ts)
 
 ---
 
-## 1. `spector_attach`
+## `spector_attach`
 
 Connects Spector to a local Google Chrome instance over Chrome DevTools Protocol (CDP), preserving existing cookies, local storage, CSRF tokens, and local `.test`/Docker dev domains.
 
@@ -23,7 +23,7 @@ Connects Spector to a local Google Chrome instance over Chrome DevTools Protocol
 
 ---
 
-## 2. `spector_tabs`
+## `spector_tabs`
 
 Unified tab discovery and switching tool.
 
@@ -45,21 +45,3 @@ Unified tab discovery and switching tool.
 - Opening new tabs or reattaching to the same connected context **does not hijack** the currently selected tab.
 - If the selected tab is closed externally, dependent operations fail with `TARGET_CHANGED`. Recover explicitly via `spector_tabs({ action: "list" })` and `spector_tabs({ action: "select", ... })`.
 - If no tab matches the filter, returns `TAB_NOT_FOUND`.
-
----
-
-## 3. `spector_navigate` *(`--profile full` only)*
-
-Navigates the active tab to a URL or reloads the current page inside `manager.runBrowserOperation(..., true)`.
-
-### Parameters
-
-| Parameter | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `url` | `string` | *required* | Target URL (e.g. `"http://localhost:3000"`) or `"reload"` to refresh the active page. |
-| `waitUntil` | `"load" \| "domcontentloaded" \| "networkidle"` | `"load"` | Playwright navigation completion condition. |
-
-### Behavior
-- Timeout follows `TIMEOUTS.NAVIGATION_DEFAULT_MS` (`15000 ms`).
-- Returns `{ status: "navigated", url, title }`.
-- When navigating away from a Chrome internal page (`chrome://`, `about:blank`, etc.) to a real page, telemetry listeners are ensured on the page.

@@ -2,7 +2,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { chromium } from 'playwright-core';
 import { escapeTailwindSelector } from '../../src/utils/selector.ts';
-import { normalizeSourceFile } from '../../src/utils/framework-detector.ts';
 import { TIMEOUTS, TOKEN_BUDGETS, VIEWPORT_PRESETS } from '../../src/constants.ts';
 import http from 'node:http';
 import path from 'node:path';
@@ -51,14 +50,6 @@ async function run() {
     const res = escapeTailwindSelector(input);
     report('TW-ESCAPE', `Escapes ${input}`, res === expected, `Got: ${res}`);
   }
-
-  const normalizedVite = normalizeSourceFile('/@fs' + process.cwd() + '/src/App.vue?vue&type=script');
-  report(
-    'NORMALIZER-01',
-    'Strips Vite /@fs/ and HMR query without fs',
-    normalizedVite === process.cwd() + '/src/App.vue',
-    normalizedVite
-  );
 
   const okConstants =
     TIMEOUTS.CDP_CONNECT_MS === 10000 &&
@@ -132,7 +123,7 @@ async function run() {
 
   const transport = new StdioClientTransport({
     command: 'node',
-    args: [distEntry, 'serve', '--profile', 'full']
+    args: [distEntry, 'serve']
   });
 
   const client = new Client({ name: 'spector-verifier', version: '2.0.0' }, { capabilities: {} });
@@ -149,11 +140,11 @@ async function run() {
     report('ATTACH-01', 'Attaches to Chrome CDP 9222', attachSuccess, attachJson.activeTab?.title || attachJson.status);
 
     const navRes = await client.callTool({
-      name: 'spector_navigate',
-      arguments: { url: testUrl, waitUntil: 'networkidle' }
+      name: 'spector_tabs',
+      arguments: { action: 'navigate', url: testUrl, waitUntil: 'networkidle' }
     });
     const navJson = JSON.parse(navRes.content[0].text);
-    report('NAV-01', 'Navigates to local test fixture', navJson.url === testUrl);
+    report('NAV-01', 'Navigates to local test fixture', navJson.activeTab?.url === testUrl);
 
     const tabsRes = await client.callTool({ name: 'spector_tabs', arguments: { action: 'list' } });
     const tabsJson = JSON.parse(tabsRes.content[0].text);
@@ -176,54 +167,35 @@ async function run() {
       Boolean(selectJson.warning && selectJson.warning.includes('Multiple tab selection criteria'))
     );
 
-    const domRes = await client.callTool({
-      name: 'spector_get_dom_tree',
-      arguments: { maxDepth: 4 }
-    });
-    const domText = domRes.content[0].text;
-    report('DOM-TREE-01', 'Extracts compressed DOM tree', domText.includes('Spector v2 Automated Verification Page'));
-    report('DOM-TREE-02', 'Preserves >3 Tailwind classes and omits loc="..."', domText.includes('.rounded-lg') && !domText.includes('loc="'));
-
     const twClickRes = await client.callTool({
       name: 'spector_interact',
       arguments: { action: 'click', selector: '.w-[200px]' }
     });
-    report('INTERACT-01', 'Clicks element via arbitrary Tailwind selector .w-[200px]', JSON.parse(twClickRes.content[0].text).success === true);
+    report('INTERACT-01', 'Clicks element via arbitrary Tailwind selector .w-[200px]', JSON.parse(twClickRes.content[0].text).status === 'ok');
 
     const twFracClickRes = await client.callTool({
       name: 'spector_interact',
       arguments: { action: 'click', selector: '.w-1/2.p-1.5' }
     });
-    report('INTERACT-02', 'Clicks element via fraction & decimal selector .w-1/2.p-1.5', JSON.parse(twFracClickRes.content[0].text).success === true);
+    report('INTERACT-02', 'Clicks element via fraction & decimal selector .w-1/2.p-1.5', JSON.parse(twFracClickRes.content[0].text).status === 'ok');
 
     const hoverRes = await client.callTool({
       name: 'spector_interact',
       arguments: { action: 'hover', selector: '#cascade-target' }
     });
-    report('INTERACT-03', 'Dispatches hover state interaction', JSON.parse(hoverRes.content[0].text).success === true);
+    report('INTERACT-03', 'Dispatches hover state interaction', JSON.parse(hoverRes.content[0].text).status === 'ok');
 
     const scrollIntoViewRes = await client.callTool({
       name: 'spector_interact',
-      arguments: { action: 'scrollIntoView', selector: '#heading', waitForTimeoutMs: 50 }
+      arguments: { action: 'scrollTo', selector: '#heading', waitAfterMs: 50 }
     });
-    report('INTERACT-04', 'Dispatches scrollIntoView with waitForTimeoutMs', JSON.parse(scrollIntoViewRes.content[0].text).success === true);
+    report('INTERACT-04', 'Scrolls selector into view', JSON.parse(scrollIntoViewRes.content[0].text).status === 'ok');
 
-    const hScrollRes = await client.callTool({
+    const scrollYRes = await client.callTool({
       name: 'spector_interact',
-      arguments: { action: 'scroll', scrollDelta: { x: 100 } }
+      arguments: { action: 'scrollTo', y: 100 }
     });
-    report('INTERACT-05', 'Dispatches horizontal scroll delta', JSON.parse(hScrollRes.content[0].text).success === true);
-
-    const tokensRes = await client.callTool({
-      name: 'spector_extract_tokens',
-      arguments: {}
-    });
-    const tokensJson = JSON.parse(tokensRes.content[0].text);
-    report(
-      'TOKENS-01',
-      'Extracts :root CSS variables, palette, typography scale, and radii',
-      Boolean(tokensJson.cssVariables?.['--brand-accent'] && tokensJson.typography?.scale?.length > 0 && tokensJson.radii?.length > 0)
-    );
+    report('INTERACT-05', 'Scrolls window to a vertical offset', JSON.parse(scrollYRes.content[0].text).status === 'ok');
 
     const diagRes = await client.callTool({
       name: 'spector_diagnose',
@@ -231,7 +203,8 @@ async function run() {
         selector: '#cascade-target',
         breakpoints: ['mobile', 'desktop'],
         consoleLevel: 'all',
-        clearLogs: true
+        clearLogs: true,
+        includeTokens: true
       }
     });
     const diagRaw = diagRes.content[0].text;
@@ -257,6 +230,11 @@ async function run() {
 
     const hasBreakpoints = diagJson.breakpointAudits?.length === 2 && diagJson.breakpointAudits[0].width === 375;
     report('DIAGNOSE-04', 'Audits multi-breakpoint horizontal overflow', Boolean(hasBreakpoints));
+    report(
+      'TOKENS-01',
+      'Includes design-token distribution and :root CSS variables',
+      Boolean(diagJson.designTokens?.cssVariables?.['--brand-accent'] && diagJson.designTokens?.typography?.fontSizes?.length > 0 && Array.isArray(diagJson.designTokens?.radii))
+    );
 
     const postViewport = await readRenderMetrics();
     report(
@@ -278,20 +256,6 @@ async function run() {
     });
     const bpImages = bpScreenRes.content?.filter((c) => c.type === 'image') || [];
     report('SCREENSHOT-02', 'Captures multi-breakpoint screenshots (mobile & desktop)', bpImages.length === 2);
-
-    const applyCssRes = await client.callTool({
-      name: 'spector_preview_css',
-      arguments: { action: 'apply', css: '#heading { color: rgb(220, 38, 38); }' }
-    });
-    const clearCssRes = await client.callTool({
-      name: 'spector_preview_css',
-      arguments: { action: 'clear' }
-    });
-    report(
-      'PREVIEW-01',
-      'Applies and clears ephemeral CSS preview stylesheet',
-      JSON.parse(applyCssRes.content[0].text).success && JSON.parse(clearCssRes.content[0].text).success
-    );
 
     const lastPickedRes = await client.callTool({
       name: 'spector_picker',
