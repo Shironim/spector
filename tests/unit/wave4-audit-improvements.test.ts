@@ -437,5 +437,168 @@ describe('Wave 4 Audit Improvements (Spector Review)', () => {
     }
     expect(store.diffAgainstPrevious('key-0', counts)).toBeUndefined();
     expect(store.diffAgainstPrevious('key-54', counts)).toBeDefined();
+
+    const lightKey = DiagnoseBaselineStore.buildKey({ targetId: 't1', url: 'http://localhost/', viewportKey: 'desktop', colorScheme: 'light' });
+    const darkKey = DiagnoseBaselineStore.buildKey({ targetId: 't1', url: 'http://localhost/', viewportKey: 'desktop', colorScheme: 'dark' });
+    expect(lightKey).not.toBe(darkKey);
+  });
+
+  test('Issue C & B: skips aria-hidden/separator contrast, tiers WCAG 2.2 touch targets (24px vs 44px), reports a11y elementLimitReached, and prioritizes open dialogs', async () => {
+    const specs: any[] = [
+      // aria-hidden separator & ancestor aria-hidden should NOT report contrast
+      {
+        id: 'sep',
+        tagName: 'SPAN',
+        _attrs: { 'aria-hidden': 'true' },
+        childNodes: [{ nodeType: 3, textContent: '|' }],
+        _cs: { color: 'rgb(203, 213, 225)', backgroundColor: 'rgb(255, 255, 255)', fontSize: '14px' }
+      },
+      {
+        id: 'aria-hidden-wrap',
+        tagName: 'DIV',
+        _attrs: { 'aria-hidden': 'true' }
+      },
+      {
+        id: 'aria-hidden-child',
+        tagName: 'SPAN',
+        childNodes: [{ nodeType: 3, textContent: 'Muted decorative' }],
+        _cs: { color: 'rgb(203, 213, 225)', backgroundColor: 'rgb(255, 255, 255)', fontSize: '12px' }
+      },
+      {
+        id: 'pure-pipe',
+        tagName: 'SPAN',
+        childNodes: [{ nodeType: 3, textContent: '•' }],
+        _cs: { color: 'rgb(203, 213, 225)', backgroundColor: 'rgb(255, 255, 255)', fontSize: '14px' }
+      },
+      // Inline link inside prose (<24px) is advisory under WCAG 2.2 2.5.8 inline exception
+      {
+        id: 'inline-table-link',
+        tagName: 'A',
+        _attrs: { href: '/customer/1' },
+        textContent: 'Budi',
+        _rect: { x: 0, y: 0, width: 40, height: 18, left: 0, right: 40, top: 0, bottom: 18 },
+        _cs: { display: 'inline' }
+      },
+      // 18 compact 24-43px advisory controls should NOT crowd out a critical <24px button
+      ...Array.from({ length: 18 }, (_, i) => ({
+        id: `toggle-${i}`,
+        tagName: 'BUTTON',
+        textContent: `T${i}`,
+        _rect: { x: 0, y: 0, width: 70, height: 24, left: 0, right: 70, top: 0, bottom: 24 },
+        _cs: { display: 'inline-flex' }
+      })),
+      // Critical <24px icon button at the end of DOM
+      {
+        id: 'micro-btn',
+        tagName: 'BUTTON',
+        textContent: 'X',
+        _rect: { x: 0, y: 0, width: 18, height: 18, left: 0, right: 18, top: 0, bottom: 18 },
+        _cs: { display: 'inline-flex' }
+      }
+    ];
+
+    const { page, builtNodes } = createMockDomEnv(specs, { viewportWidth: 375 });
+    builtNodes[2].parentElement = builtNodes[1]; // wire aria-hidden-child under aria-hidden-wrap
+
+    const a11y = await runAccessibilityForensics(page as any, { checkTouchTargets: true, maxElements: 100 });
+    expect(a11y).toBeDefined();
+    expect(a11y!.contrastIssues).toHaveLength(0);
+    expect(a11y!.coverage.elementLimitReached).toBe(false);
+
+    expect(a11y!.touchTargetIssues[0].selector).toBe('#micro-btn');
+    expect(a11y!.touchTargetIssues[0].severity).toBe('error');
+    expect(a11y!.touchTargetIssues[0].minRequired).toBe(24);
+    const inlineItem = a11y!.touchTargetIssues.find(t => t.selector === '#inline-table-link');
+    expect(inlineItem?.severity).toBe('advisory');
+
+    // Open dialog at end of body must be prioritized when DOM exceeds maxElements
+    const cappedSpecs: any[] = [
+      ...Array.from({ length: 20 }, (_, i) => ({ id: `filler-${i}`, tagName: 'DIV' })),
+      { id: 'teleport-modal', tagName: 'DIV', _attrs: { role: 'dialog', 'aria-modal': 'true' } },
+      { id: 'modal-btn', tagName: 'BUTTON', textContent: '', _rect: { x: 0, y: 0, width: 16, height: 16, left: 0, right: 16, top: 0, bottom: 16 } }
+    ];
+    const cappedEnv = createMockDomEnv(cappedSpecs, { viewportWidth: 375 });
+    cappedEnv.builtNodes[21].parentElement = cappedEnv.builtNodes[20];
+    const cappedA11y = await runAccessibilityForensics(cappedEnv.page as any, { maxElements: 5, checkTouchTargets: true });
+    expect(cappedA11y!.coverage.elementLimitReached).toBe(true);
+    expect(cappedA11y!.coverage.candidateElements).toBe(22);
+    expect(cappedA11y!.missingNames.some(m => m.selector === '#modal-btn')).toBe(true);
+    expect(cappedA11y!.touchTargetIssues.some(t => t.selector === '#modal-btn' && t.severity === 'error')).toBe(true);
+  });
+
+  test('Issue D & Feature 4: spector_capture_screenshot supports single viewport and spector_diagnose supports colorSchemes matrix', async () => {
+    const manager = new CdpSessionManager();
+    const seenBreakpoints: string[][] = [];
+    const seenColorSchemes: Array<string | undefined> = [];
+    const fakePage = {
+      url: () => 'http://localhost:3001/admin',
+      viewportSize: () => null,
+      isClosed: () => false,
+      evaluate: async (script: unknown) => {
+        if (typeof script === 'string' && script.includes('contrastIssues')) {
+          const scheme = seenColorSchemes[seenColorSchemes.length - 1];
+          return {
+            coverage: { scope: 'document-light-dom', candidateElements: 10, scannedElements: 10, elementLimitReached: false, unverifiableContrastCount: 0, touchTargetsChecked: false, issueLimitPerCategory: 15 },
+            contrastIssues: scheme === 'dark'
+              ? [{ selector: '#dark-text', textSample: 'Dark', color: 'rgb(50,50,50)', backgroundColor: 'rgb(15,23,42)', ratio: 1.4, requiredRatio: 4.5, fontSize: '14px', fontWeight: '400' }]
+              : [],
+            touchTargetIssues: [],
+            missingNames: [],
+            headingIssues: []
+          };
+        }
+        if (typeof script === 'string' && script.includes('horizontalOverflow')) {
+          return {
+            coverage: { scope: 'document-light-dom', candidateElements: 10, visitedElements: 10, elementLimitReached: false, issueLimitPerCategory: 15, categoriesAtLimit: [], excluded: [] },
+            horizontalOverflow: { hasOverflow: false, scrollWidth: 1440, clientWidth: 1440, culprits: [] },
+            clippingTraps: [],
+            internalHorizontalScroll: [],
+            clippedInViewport: [],
+            stackingTraps: [],
+            brokenMedia: [],
+            fontIssues: [],
+            inactiveCss: []
+          };
+        }
+        return { scrollWidth: 375, clientWidth: 375, hasOverflow: false };
+      }
+    } as any;
+
+    manager.ensurePage = async () => fakePage;
+    manager.pageUrl = () => 'http://localhost:3001/admin';
+    manager.documentId = () => 'document-1';
+    manager.assertTarget = () => {};
+    manager.captureMetadata = async () => ({ targetId: 'target-1', documentId: 'document-1', url: 'http://localhost:3001/admin', viewport: { width: 375, height: 812 }, capturedAt: '2026-12-05T00:00:00.000Z' } as any);
+    manager.captureScreenshotBuffer = async () => Buffer.from('fake-png');
+    manager.runBrowserOperation = (async (fn: () => Promise<unknown>) => fn()) as any;
+    manager.withEmulatedMedia = (async (m, fn) => {
+      seenColorSchemes.push(m?.colorScheme);
+      return await fn();
+    }) as any;
+    manager.withBreakpointMetrics = (async (bps, fn) => {
+      seenBreakpoints.push(bps);
+      const out = [];
+      for (const bp of bps) {
+        out.push(await fn(bp, { width: bp === 'mobile' ? 375 : 1440, height: 812 }, {} as any));
+      }
+      return out;
+    }) as any;
+
+    let screenshotHandler!: Function;
+    registerInspectTools({ registerTool: (_name: string, _cfg: unknown, fn: Function) => { screenshotHandler = fn; } } as any, manager);
+    const shotRes = await screenshotHandler({ viewport: 'mobile' });
+    expect(shotRes.isError).not.toBe(true);
+    expect(seenBreakpoints[0]).toEqual(['mobile']);
+
+    let diagnoseHandler!: Function;
+    registerDiagnoseTool({ registerTool: (_name: string, _cfg: unknown, fn: Function) => { diagnoseHandler = fn; } } as any, manager);
+    const diagRes = await diagnoseHandler({ colorSchemes: ['light', 'dark'] });
+    const parsedDiag = JSON.parse(diagRes.content[0].text);
+    expect(parsedDiag.colorScheme).toBe('light');
+    expect(parsedDiag.accessibility.contrastIssues).toBeUndefined();
+    expect(parsedDiag.themeAudits).toHaveLength(1);
+    expect(parsedDiag.themeAudits[0].colorScheme).toBe('dark');
+    expect(parsedDiag.themeAudits[0].contrastIssuesCount).toBe(1);
+    expect(parsedDiag.themeAudits[0].contrastIssues[0].selector).toBe('#dark-text');
   });
 });

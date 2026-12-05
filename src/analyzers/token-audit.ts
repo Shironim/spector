@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 import type { DesignTokenAuditReport } from '../types.js';
 import { evaluateInPage } from '../utils/cdp.js';
-import { escapeTailwindSelector } from '../utils/selector.js';
+import { escapeTailwindSelector, IN_BROWSER_STYLE_AND_VISIBILITY_FN } from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { TOKEN_BUDGETS } from '../constants.js';
 
@@ -27,33 +27,7 @@ export async function runTokenAudit(
     const maxCssVars = ${maxCssVars};
     const rawRootSelector = ${JSON.stringify(rawRootSelector ?? null)};
     const escapedRootSelector = ${JSON.stringify(escapedRootSelector ?? null)};
-
-    const styleCache = new WeakMap();
-    const getStyle = (el) => {
-      let cs = styleCache.get(el);
-      if (!cs) {
-        cs = window.getComputedStyle(el);
-        styleCache.set(el, cs);
-      }
-      return cs;
-    };
-
-    const hiddenCache = new WeakMap();
-    const isHiddenOrInHiddenAncestor = (el) => {
-      const cached = hiddenCache.get(el);
-      if (cached !== undefined) return cached;
-      const cs = getStyle(el);
-      if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || cs.contentVisibility === 'hidden') {
-        hiddenCache.set(el, true);
-        return true;
-      }
-      const parent = el.parentElement;
-      const hidden = parent && parent !== document.documentElement
-        ? isHiddenOrInHiddenAncestor(parent)
-        : false;
-      hiddenCache.set(el, hidden);
-      return hidden;
-    };
+    ${IN_BROWSER_STYLE_AND_VISIBILITY_FN}
 
     let rawElements;
     if (escapedRootSelector) {

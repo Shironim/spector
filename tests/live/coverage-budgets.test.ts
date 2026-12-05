@@ -4,6 +4,7 @@ import { runLayoutForensics } from '../../src/analyzers/layout-forensics.js';
 import { runTokenAudit } from '../../src/analyzers/token-audit.js';
 import { extractCompressedDom } from '../../src/analyzers/dom-compressor.js';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
+import { TOKEN_BUDGETS } from '../../src/constants.js';
 import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { OVERLAY_ENGINE_SCRIPT } from '../../src/browser/overlay-script.js';
 
@@ -14,9 +15,9 @@ afterAll(async()=>{await browser?.close();});
 test('analyzers expose omitted candidates instead of implying full-page coverage',async()=>{
  const page=await browser.newPage();
  try{
-  await page.setContent('<main>'+Array.from({length:650},(_,i)=>`<div>Item ${i}</div>`).join('')+'</main>');
+  await page.setContent('<main>'+Array.from({length:TOKEN_BUDGETS.DEFAULT_DIAGNOSE_MAX_ELEMENTS+50},(_,i)=>`<div>Item ${i}</div>`).join('')+'</main>');
   const layout:any=await runLayoutForensics(page);const tokens:any=await runTokenAudit(page);
-  expect(layout.coverage.visitedElements).toBe(600);expect(layout.coverage.elementLimitReached).toBe(true);
+  expect(layout.coverage.visitedElements).toBe(TOKEN_BUDGETS.DEFAULT_DIAGNOSE_MAX_ELEMENTS);expect(layout.coverage.elementLimitReached).toBe(true);
   expect(tokens.coverage.scannedElements).toBe(300);expect(tokens.coverage.limitReached).toBe(true);
   expect(layout.coverage.scope).toBe('document-light-dom');
  }finally{await page.close();}

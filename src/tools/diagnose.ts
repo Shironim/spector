@@ -11,7 +11,8 @@ import type {
   BreakpointTargetLayout,
   DiagnoseDetailMode,
   DiagnoseReport,
-  DiagnoseRuntimeScope
+  DiagnoseRuntimeScope,
+  ThemeAuditItem
 } from '../types.js';
 import { jsonResponse } from '../utils/mcp-response.js';
 import { TIMEOUTS, TOKEN_BUDGETS, type BreakpointPreset } from '../constants.js';
@@ -90,6 +91,10 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       .enum(['light', 'dark'])
       .optional()
       .describe('Optional prefers-color-scheme media emulation during diagnosis (restored afterward).'),
+    colorSchemes: z
+      .array(z.enum(['light', 'dark']))
+      .optional()
+      .describe('Optional batch of prefers-color-scheme themes to audit in one call (e.g. ["light", "dark"]). Overrides colorScheme when provided; note that prefers-color-scheme emulation does not toggle class-only .dark switches.'),
     reducedMotion: z
       .boolean()
       .optional()
@@ -124,8 +129,9 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       detail?: DiagnoseDetailMode;
       viewport?: BreakpointPreset;
       colorScheme?: 'light' | 'dark';
+      colorSchemes?: Array<'light' | 'dark'>;
       reducedMotion?: boolean;
-    }>('spector_diagnose', async ({ selector, rootSelector, maxElements, breakpoints, consoleLevel, clearLogs, includeCascade, includeAccessibility, includeTokens, cascadeProperties, runtimeScope, detail, viewport, colorScheme, reducedMotion }) => {
+    }>('spector_diagnose', async ({ selector, rootSelector, maxElements, breakpoints, consoleLevel, clearLogs, includeCascade, includeAccessibility, includeTokens, cascadeProperties, runtimeScope, detail, viewport, colorScheme, colorSchemes, reducedMotion }) => {
       const page = await manager.ensurePage();
       const operationUrl = manager.pageUrl(page);
 
@@ -135,8 +141,23 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       const targetIdFilter = scope === 'browser-session' ? undefined : manager.targetId(page);
       const documentIdFilter = scope === 'current-document' ? manager.documentId(page) : undefined;
       const forensicsOptions = { rootSelector, maxElements };
+      const resolvedThemes: Array<'light' | 'dark' | undefined> =
+        Array.isArray(colorSchemes) && colorSchemes.length > 0
+          ? [...new Set(colorSchemes)]
+          : [colorScheme];
+      const primaryTheme = resolvedThemes[0];
 
-      return await manager.withEmulatedMedia({ colorScheme, reducedMotion }, async () => {
+      const runWithOptionalViewport = async <T>(runner: () => Promise<{ result: T; dims?: { width: number; height: number } }>) => {
+        if (!viewport) return await runner();
+        let dims: { width: number; height: number } | undefined;
+        const result = (await manager.withBreakpointMetrics([viewport], async (_bp, d) => {
+          dims = d;
+          return (await runner()).result;
+        }, page))[0];
+        return { result, dims };
+      };
+
+      const primaryRun = await manager.withEmulatedMedia({ colorScheme: primaryTheme, reducedMotion }, async () => {
         const runPrimaryForensics = async () => {
           const layoutForensics = await runLayoutForensics(page, forensicsOptions);
           const accessibility = includeAccessibility !== false
@@ -154,13 +175,9 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
           return { layoutForensics, accessibility, designTokens, cssCascade };
         };
 
-        let primaryViewportDims: { width: number; height: number } | undefined;
-        const primary = viewport
-          ? (await manager.withBreakpointMetrics([viewport], async (_bp, dims) => {
-              primaryViewportDims = dims;
-              return await runPrimaryForensics();
-            }, page))[0]
-          : await runPrimaryForensics();
+        const { result: primary, dims: primaryViewportDims } = await runWithOptionalViewport(async () => ({
+          result: await runPrimaryForensics()
+        }));
 
         let breakpointAudits: BreakpointAuditItem[] | undefined;
         if (Array.isArray(breakpoints) && breakpoints.length > 0) {
@@ -192,51 +209,88 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
           }, page);
         }
 
-        manager.assertTarget(page, operationUrl);
-        const metadata = await manager.captureMetadata(page, selector);
-        manager.assertTarget(page, operationUrl);
-        const resolvedViewport = primaryViewportDims ?? page.viewportSize() ?? metadata.viewport ?? null;
-        const report: DiagnoseReport = {
-          detail: detailMode,
-          url: metadata.url,
-          viewport: resolvedViewport,
-          runtimeHealth: {
-            scope,
-            consoleErrors: manager.telemetry.getConsoleLogs(consoleLevel ?? 'error', false, undefined, targetIdFilter, documentIdFilter),
-            failedNetwork: manager.telemetry.getFailedNetworkLogs(false, undefined, undefined, targetIdFilter, documentIdFilter)
-          },
-          layoutForensics: primary.layoutForensics,
-          ...(primary.accessibility ? { accessibility: primary.accessibility } : {}),
-          ...(primary.designTokens ? { designTokens: primary.designTokens } : {}),
-          ...(primary.cssCascade ? { cssCascade: primary.cssCascade } : {}),
-          ...(breakpointAudits ? { breakpointAudits } : {})
-        };
-
-        const baselineKey = DiagnoseBaselineStore.buildKey({
-          targetId: manager.targetId(page),
-          url: metadata.url || operationUrl,
-          rootSelector,
-          viewportKey: viewport ?? (resolvedViewport ? `${resolvedViewport.width}x${resolvedViewport.height}` : '')
-        });
-        const summaryCounts = summarizeDiagnoseReport(report);
-        const delta = manager.diagnoseBaselines.diffAgainstPrevious(baselineKey, summaryCounts);
-        if (delta) {
-          report.delta = delta;
-        }
-
-        const payload = detailMode === 'compact'
-          ? { ...compactDiagnoseReport(report), metadata }
-          : { ...report, metadata };
-
-        const response = enforceResponseBudget(jsonResponse(payload));
-        manager.assertTarget(page, operationUrl);
-        manager.diagnoseBaselines.record(baselineKey, summaryCounts, metadata.capturedAt ?? new Date().toISOString());
-        if (shouldClear) {
-          manager.telemetry.getConsoleLogs(consoleLevel ?? 'error', true, undefined, targetIdFilter, documentIdFilter);
-          manager.telemetry.getFailedNetworkLogs(true, undefined, undefined, targetIdFilter, documentIdFilter);
-        }
-        return response;
+        return { primary, primaryViewportDims, breakpointAudits };
       }, page);
+
+      let themeAudits: ThemeAuditItem[] | undefined;
+      if (resolvedThemes.length > 1) {
+        themeAudits = [];
+        for (const extraTheme of resolvedThemes.slice(1)) {
+          if (!extraTheme) continue;
+          const { result: themeResult } = await manager.withEmulatedMedia({ colorScheme: extraTheme, reducedMotion }, async () => {
+            return await runWithOptionalViewport(async () => {
+              const a11y = includeAccessibility !== false
+                ? await runAccessibilityForensics(page, {
+                    ...forensicsOptions,
+                    ...(viewport === 'mobile' ? { checkTouchTargets: true } : {})
+                  })
+                : undefined;
+              const tokens = includeTokens === true
+                ? await runTokenAudit(page, forensicsOptions)
+                : undefined;
+              return {
+                result: {
+                  colorScheme: extraTheme,
+                  contrastIssuesCount: a11y?.contrastIssues.length ?? 0,
+                  unverifiableContrastCount: a11y?.coverage.unverifiableContrastCount ?? 0,
+                  contrastIssues: a11y?.contrastIssues ?? [],
+                  ...(tokens ? { designTokens: tokens } : {})
+                } satisfies ThemeAuditItem
+              };
+            });
+          }, page);
+          themeAudits.push(themeResult);
+        }
+      }
+
+      const { primary, primaryViewportDims, breakpointAudits } = primaryRun;
+      manager.assertTarget(page, operationUrl);
+      const metadata = await manager.captureMetadata(page, selector);
+      manager.assertTarget(page, operationUrl);
+      const resolvedViewport = primaryViewportDims ?? page.viewportSize() ?? metadata.viewport ?? null;
+      const report: DiagnoseReport = {
+        detail: detailMode,
+        url: metadata.url,
+        viewport: resolvedViewport,
+        ...(primaryTheme ? { colorScheme: primaryTheme } : {}),
+        runtimeHealth: {
+          scope,
+          consoleErrors: manager.telemetry.getConsoleLogs(consoleLevel ?? 'error', false, undefined, targetIdFilter, documentIdFilter),
+          failedNetwork: manager.telemetry.getFailedNetworkLogs(false, undefined, undefined, targetIdFilter, documentIdFilter)
+        },
+        layoutForensics: primary.layoutForensics,
+        ...(primary.accessibility ? { accessibility: primary.accessibility } : {}),
+        ...(primary.designTokens ? { designTokens: primary.designTokens } : {}),
+        ...(primary.cssCascade ? { cssCascade: primary.cssCascade } : {}),
+        ...(breakpointAudits ? { breakpointAudits } : {}),
+        ...(themeAudits && themeAudits.length > 0 ? { themeAudits } : {})
+      };
+
+      const baselineKey = DiagnoseBaselineStore.buildKey({
+        targetId: manager.targetId(page),
+        url: metadata.url || operationUrl,
+        rootSelector,
+        viewportKey: viewport ?? (resolvedViewport ? `${resolvedViewport.width}x${resolvedViewport.height}` : ''),
+        colorScheme: resolvedThemes.filter(Boolean).join(',')
+      });
+      const summaryCounts = summarizeDiagnoseReport(report);
+      const delta = manager.diagnoseBaselines.diffAgainstPrevious(baselineKey, summaryCounts);
+      if (delta) {
+        report.delta = delta;
+      }
+
+      const payload = detailMode === 'compact'
+        ? { ...compactDiagnoseReport(report), metadata }
+        : { ...report, metadata };
+
+      const response = enforceResponseBudget(jsonResponse(payload));
+      manager.assertTarget(page, operationUrl);
+      manager.diagnoseBaselines.record(baselineKey, summaryCounts, metadata.capturedAt ?? new Date().toISOString());
+      if (shouldClear) {
+        manager.telemetry.getConsoleLogs(consoleLevel ?? 'error', true, undefined, targetIdFilter, documentIdFilter);
+        manager.telemetry.getFailedNetworkLogs(true, undefined, undefined, targetIdFilter, documentIdFilter);
+      }
+      return response;
     }, operation => manager.runBrowserOperation(operation))
   );
 }

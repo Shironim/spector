@@ -1,8 +1,10 @@
 import type {
   AccessibilityForensicsReport,
   BreakpointAuditItem,
+  ContrastIssueItem,
   DiagnoseReport,
   LayoutForensicsReport,
+  ThemeAuditItem,
   TouchTargetIssueItem
 } from '../types.js';
 import { normalizeSelectorPattern } from '../utils/selector.js';
@@ -68,11 +70,12 @@ function groupBySignature<T extends { selector: string; sourceFile?: string }>(
 export function compactTouchTargetIssues(items: TouchTargetIssueItem[]): Array<Record<string, unknown>> {
   return groupBySignature(
     items,
-    (item, pattern) => `${pattern}|${item.tag}|${item.width}x${item.height}`,
+    (item, pattern) => `${pattern}|${item.tag}|${item.width}x${item.height}|${item.severity ?? ''}`,
     item => ({
       tag: item.tag,
       size: `${item.width}x${item.height}`,
-      minRequired: item.minRequired
+      minRequired: item.minRequired,
+      ...(item.severity ? { severity: item.severity } : {})
     })
   );
 }
@@ -176,29 +179,35 @@ function compactLayoutForensics(layout: LayoutForensicsReport): Record<string, u
   return out;
 }
 
+function compactContrastIssues(items: ContrastIssueItem[]): Array<Record<string, unknown>> {
+  return groupBySignature(
+    items,
+    (item, pattern) => `${pattern}|${item.color}|${item.backgroundColor}|${item.ratio}|${item.requiredRatio}`,
+    item => ({
+      textSample: item.textSample,
+      color: item.color,
+      backgroundColor: item.backgroundColor,
+      ratio: item.ratio,
+      requiredRatio: item.requiredRatio,
+      fontSize: item.fontSize
+    })
+  );
+}
+
 function compactAccessibility(a11y: AccessibilityForensicsReport): Record<string, unknown> {
   const out: Record<string, unknown> = {
     coverage: {
+      ...(a11y.coverage.candidateElements !== undefined ? { candidateElements: a11y.coverage.candidateElements } : {}),
       scannedElements: a11y.coverage.scannedElements,
       ...(a11y.coverage.skippedRepetitiveElements ? { skippedRepetitiveElements: a11y.coverage.skippedRepetitiveElements } : {}),
+      ...(a11y.coverage.elementLimitReached !== undefined ? { elementLimitReached: a11y.coverage.elementLimitReached } : {}),
       unverifiableContrastCount: a11y.coverage.unverifiableContrastCount,
       touchTargetsChecked: a11y.coverage.touchTargetsChecked
     }
   };
 
   if (a11y.contrastIssues.length > 0) {
-    out.contrastIssues = groupBySignature(
-      a11y.contrastIssues,
-      (item, pattern) => `${pattern}|${item.color}|${item.backgroundColor}|${item.ratio}|${item.requiredRatio}`,
-      item => ({
-        textSample: item.textSample,
-        color: item.color,
-        backgroundColor: item.backgroundColor,
-        ratio: item.ratio,
-        requiredRatio: item.requiredRatio,
-        fontSize: item.fontSize
-      })
-    );
+    out.contrastIssues = compactContrastIssues(a11y.contrastIssues);
   }
   if (a11y.touchTargetIssues.length > 0) {
     out.touchTargetIssues = compactTouchTargetIssues(a11y.touchTargetIssues);
@@ -240,17 +249,29 @@ function compactBreakpointAudit(item: BreakpointAuditItem): Record<string, unkno
   };
 }
 
+function compactThemeAudit(item: ThemeAuditItem): Record<string, unknown> {
+  return {
+    colorScheme: item.colorScheme,
+    contrastIssuesCount: item.contrastIssuesCount,
+    unverifiableContrastCount: item.unverifiableContrastCount,
+    ...(item.contrastIssues.length > 0 ? { contrastIssues: compactContrastIssues(item.contrastIssues) } : {}),
+    ...(item.designTokens ? { designTokens: item.designTokens } : {})
+  };
+}
+
 export function compactDiagnoseReport(report: DiagnoseReport): Record<string, unknown> {
   return {
     detail: 'compact',
     url: report.url,
     viewport: report.viewport,
+    ...(report.colorScheme ? { colorScheme: report.colorScheme } : {}),
     runtimeHealth: report.runtimeHealth,
     layoutForensics: compactLayoutForensics(report.layoutForensics),
     ...(report.accessibility ? { accessibility: compactAccessibility(report.accessibility) } : {}),
     ...(report.designTokens ? { designTokens: report.designTokens } : {}),
     ...(report.cssCascade ? { cssCascade: report.cssCascade } : {}),
     ...(report.breakpointAudits ? { breakpointAudits: report.breakpointAudits.map(compactBreakpointAudit) } : {}),
+    ...(report.themeAudits ? { themeAudits: report.themeAudits.map(compactThemeAudit) } : {}),
     ...(report.delta ? { delta: report.delta } : {})
   };
 }

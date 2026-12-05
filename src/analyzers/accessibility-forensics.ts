@@ -1,7 +1,13 @@
 import type { Page } from 'playwright-core';
 import type { AccessibilityForensicsReport } from '../types.js';
 import { evaluateInPage } from '../utils/cdp.js';
-import { escapeTailwindSelector, IN_BROWSER_CSS_SELECTOR_FN, IN_BROWSER_SOURCE_FILE_FN } from '../utils/selector.js';
+import {
+  escapeTailwindSelector,
+  IN_BROWSER_CSS_SELECTOR_FN,
+  IN_BROWSER_DOM_SAMPLER_FN,
+  IN_BROWSER_SOURCE_FILE_FN,
+  IN_BROWSER_STYLE_AND_VISIBILITY_FN
+} from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { TOKEN_BUDGETS } from '../constants.js';
 
@@ -32,38 +38,31 @@ export async function runAccessibilityForensics(
     const forceTouchTargets = ${JSON.stringify(forceTouchTargets ?? null)};
     ${IN_BROWSER_CSS_SELECTOR_FN}
     ${IN_BROWSER_SOURCE_FILE_FN}
+    ${IN_BROWSER_STYLE_AND_VISIBILITY_FN}
+    ${IN_BROWSER_DOM_SAMPLER_FN}
 
     const withSourceFile = (el) => {
       const sf = getSourceFile(el);
       return sf ? { sourceFile: sf } : {};
     };
 
-    const styleCache = new WeakMap();
-    const getStyle = (el) => {
-      let cs = styleCache.get(el);
-      if (!cs) {
-        cs = window.getComputedStyle(el);
-        styleCache.set(el, cs);
-      }
-      return cs;
-    };
-
-    const hiddenCache = new WeakMap();
-    const isHiddenOrInHiddenAncestor = (el) => {
-      const cached = hiddenCache.get(el);
+    const ariaHiddenCache = new WeakMap();
+    const isInAriaHidden = (el) => {
+      const cached = ariaHiddenCache.get(el);
       if (cached !== undefined) return cached;
-      const cs = getStyle(el);
-      if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || cs.contentVisibility === 'hidden') {
-        hiddenCache.set(el, true);
+      const selfHidden = typeof el.getAttribute === 'function' && el.getAttribute('aria-hidden') === 'true';
+      if (selfHidden) {
+        ariaHiddenCache.set(el, true);
         return true;
       }
       const parent = el.parentElement;
-      const hidden = parent && parent !== document.documentElement
-        ? isHiddenOrInHiddenAncestor(parent)
+      const hidden = parent && parent !== document.body && parent !== document.documentElement
+        ? isInAriaHidden(parent)
         : false;
-      hiddenCache.set(el, hidden);
+      ariaHiddenCache.set(el, hidden);
       return hidden;
     };
+    const PURE_DECORATIVE_TEXT_RE = /^[\\s|/•·—–\\-]+$/;
 
     let rawElements;
     if (escapedRootSelector) {
@@ -194,54 +193,22 @@ export async function runAccessibilityForensics(
     const interactiveRoles = new Set(['button', 'link', 'tab', 'checkbox', 'radio', 'switch', 'menuitem']);
 
     const contrastIssues = [];
-    const touchTargetIssues = [];
+    const errorTouchTargets = [];
+    const advisoryTouchTargets = [];
     const missingNames = [];
     const headingIssues = [];
 
     let scannedElements = 0;
     let skippedHiddenElements = 0;
     let skippedRepetitiveElements = 0;
+    let elementLimitReached = false;
     let unverifiableContrastCount = 0;
     let h1Count = 0;
     let lastHeadingLevel = 0;
 
-    const elements = rawElements.filter(el => !el.closest || !el.closest('[data-spector-activity]'));
-
-    const skippedRows = new Set();
-    if (elements.length > maxElements) {
-      const rowGroups = new Map();
-      for (let i = 0; i < elements.length; i++) {
-        const el = elements[i];
-        const tag = el.tagName ? el.tagName.toLowerCase() : '';
-        const role = el.getAttribute ? el.getAttribute('role') : '';
-        const parent = el.parentElement;
-        if (!parent) continue;
-        const pTag = parent.tagName ? parent.tagName.toLowerCase() : '';
-        const pRole = parent.getAttribute ? parent.getAttribute('role') : '';
-        if ((tag === 'tr' && pTag === 'tbody') || (role === 'row' && pRole === 'rowgroup')) {
-          let rows = rowGroups.get(parent);
-          if (!rows) { rows = []; rowGroups.set(parent, rows); }
-          rows.push(el);
-        }
-      }
-      rowGroups.forEach((rows) => {
-        if (rows.length > 4) {
-          for (let r = 3; r < rows.length - 1; r++) {
-            skippedRows.add(rows[r]);
-          }
-        }
-      });
-    }
-
-    const isInSkippedRow = (el) => {
-      if (skippedRows.size === 0) return false;
-      let curr = el;
-      while (curr && curr !== document.body && curr !== document.documentElement) {
-        if (skippedRows.has(curr)) return true;
-        curr = curr.parentElement;
-      }
-      return false;
-    };
+    const filteredElements = rawElements.filter(el => !el.closest || !el.closest('[data-spector-activity]'));
+    const elements = prioritizeOpenDialogs(filteredElements, maxElements, Boolean(escapedRootSelector));
+    const skippedRows = buildSkippedRows(elements, maxElements);
 
     for (let i = 0; i < elements.length; i++) {
       const el = elements[i];
@@ -250,17 +217,20 @@ export async function runAccessibilityForensics(
         skippedHiddenElements++;
         continue;
       }
-      if (isInSkippedRow(el)) {
+      if (isInSkippedRow(el, skippedRows)) {
         skippedRepetitiveElements++;
         continue;
       }
-      if (scannedElements >= maxElements) break;
+      if (scannedElements >= maxElements) {
+        elementLimitReached = true;
+        break;
+      }
       scannedElements++;
 
       const cs = getStyle(el);
       const tag = (el.tagName || '').toLowerCase();
       const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
-      const ariaHidden = el.getAttribute && el.getAttribute('aria-hidden') === 'true';
+      const ariaHidden = isInAriaHidden(el);
 
       // 1. Heading hierarchy
       if (/^h[1-6]$/.test(tag) && !ariaHidden && headingIssues.length < maxIssues) {
@@ -289,7 +259,7 @@ export async function runAccessibilityForensics(
         lastHeadingLevel = level;
       }
 
-      // 2. Interactive checks (missing accessible names & touch target size)
+      // 2. Interactive checks (missing accessible names & WCAG 2.2 tiered touch target size)
       const role = (el.getAttribute && el.getAttribute('role')) || '';
       const isHrefLink = tag === 'a' && Boolean(el.getAttribute && el.getAttribute('href'));
       const isVisibleInput = tag === 'input' && ((el.getAttribute && el.getAttribute('type')) || 'text').toLowerCase() !== 'hidden';
@@ -309,22 +279,41 @@ export async function runAccessibilityForensics(
         }
       }
 
-      if (checkTouchTargets && isInteractive && !ariaHidden && rect.width > 0 && rect.height > 0 && touchTargetIssues.length < maxIssues) {
-        if (rect.width < 44 || rect.height < 44) {
-          touchTargetIssues.push({
-            selector: getCssSelector(el),
-            tag,
-            width: Math.round(rect.width),
-            height: Math.round(rect.height),
-            minRequired: 44,
-            ...withSourceFile(el)
-          });
+      if (checkTouchTargets && isInteractive && !ariaHidden && rect.width > 0 && rect.height > 0) {
+        const isInlineLink = cs.display === 'inline' && (tag === 'a' || role === 'link');
+        const isUnder24 = rect.width < 24 || rect.height < 24;
+        const isUnder44 = rect.width < 44 || rect.height < 44;
+        if (isUnder24 && !isInlineLink) {
+          if (errorTouchTargets.length < maxIssues) {
+            errorTouchTargets.push({
+              selector: getCssSelector(el),
+              tag,
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+              minRequired: 24,
+              severity: 'error',
+              ...withSourceFile(el)
+            });
+          }
+        } else if (isUnder44) {
+          if (advisoryTouchTargets.length < maxIssues) {
+            advisoryTouchTargets.push({
+              selector: getCssSelector(el),
+              tag,
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+              minRequired: 44,
+              severity: 'advisory',
+              ...withSourceFile(el)
+            });
+          }
         }
       }
 
-      // 3. WCAG AA Contrast check on direct text-bearing elements
+      // 3. WCAG AA Contrast check on direct text-bearing elements (skipping aria-hidden decorative nodes & pure separators)
       const textSample = getDirectTextSample(el);
-      if (textSample && rect.width > 0 && rect.height > 0 && contrastIssues.length < maxIssues) {
+      const skipContrast = !textSample || (ariaHidden && !isInteractive) || PURE_DECORATIVE_TEXT_RE.test(textSample);
+      if (!skipContrast && rect.width > 0 && rect.height > 0 && contrastIssues.length < maxIssues) {
         const fgRaw = parseRgba(cs.color);
         if (!fgRaw || fgRaw.a === 0) {
           if (cs.color) unverifiableContrastCount++;
@@ -357,13 +346,17 @@ export async function runAccessibilityForensics(
       }
     }
 
+    const touchTargetIssues = [...errorTouchTargets, ...advisoryTouchTargets].slice(0, maxIssues);
+
     return {
       coverage: {
         scope: rawRootSelector ? 'scoped-light-dom' : 'document-light-dom',
         ...(rawRootSelector ? { rootSelector: rawRootSelector } : {}),
+        candidateElements: Math.max(scannedElements, elements.length - skippedHiddenElements - skippedRepetitiveElements),
         scannedElements,
         ...(skippedHiddenElements > 0 ? { skippedHiddenElements } : {}),
         ...(skippedRepetitiveElements > 0 ? { skippedRepetitiveElements } : {}),
+        elementLimitReached,
         unverifiableContrastCount,
         touchTargetsChecked: checkTouchTargets,
         issueLimitPerCategory: maxIssues

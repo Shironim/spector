@@ -371,6 +371,7 @@ export interface TouchTargetIssueItem {
   width: number;
   height: number;
   minRequired: number;
+  severity?: 'error' | 'advisory';
   sourceFile?: string;
 }
 
@@ -394,9 +395,11 @@ export interface AccessibilityForensicsReport {
   coverage: {
     scope: 'document-light-dom' | 'scoped-light-dom';
     rootSelector?: string;
+    candidateElements?: number;
     scannedElements: number;
     skippedHiddenElements?: number;
     skippedRepetitiveElements?: number;
+    elementLimitReached?: boolean;
     unverifiableContrastCount: number;
     touchTargetsChecked: boolean;
     issueLimitPerCategory: number;
@@ -466,10 +469,19 @@ export interface DiagnoseDelta {
   changes: Record<string, { before: number; after: number; diff: number }>;
 }
 
+export interface ThemeAuditItem {
+  colorScheme: 'light' | 'dark';
+  contrastIssuesCount: number;
+  unverifiableContrastCount: number;
+  contrastIssues: ContrastIssueItem[];
+  designTokens?: DesignTokenAuditReport;
+}
+
 export interface DiagnoseReport {
   detail?: DiagnoseDetailMode;
   url: string;
   viewport: { width: number; height: number } | null;
+  colorScheme?: 'light' | 'dark';
   runtimeHealth: {
     scope?: DiagnoseRuntimeScope;
     consoleErrors: ConsoleLogEntry[];
@@ -480,6 +492,7 @@ export interface DiagnoseReport {
   designTokens?: DesignTokenAuditReport;
   cssCascade?: CssCascadeReport;
   breakpointAudits?: BreakpointAuditItem[];
+  themeAudits?: ThemeAuditItem[];
   delta?: DiagnoseDelta;
 }
 

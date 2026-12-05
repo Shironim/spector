@@ -28,6 +28,10 @@ export function registerInspectTools(
       .array(z.enum(['mobile', 'tablet', 'desktop']))
       .optional()
       .describe('Optional responsive viewport presets to capture (mobile=375x812, tablet=768x1024, desktop=1440x900). Restores original viewport afterward.'),
+    viewport: z
+      .enum(['mobile', 'tablet', 'desktop'])
+      .optional()
+      .describe('Optional single viewport preset to emulate for the capture (mobile=375x812, tablet=768x1024, desktop=1440x900). Restores original viewport afterward. Ignored when breakpoints is provided.'),
     colorScheme: z
       .enum(['light', 'dark'])
       .optional()
@@ -69,12 +73,13 @@ export function registerInspectTools(
       expectedUrl?: string;
       fullPage?: boolean;
       breakpoints?: BreakpointPreset[];
+      viewport?: BreakpointPreset;
       colorScheme?: 'light' | 'dark';
       colorSchemes?: Array<'light' | 'dark'>;
       reducedMotion?: boolean;
       hideDevtoolsOverlays?: boolean;
       hideSelectors?: string[];
-    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors }) => {
+    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors }) => {
       const page = await manager.ensurePage();
 
       const operationUrl = expectedUrl ?? manager.pageUrl(page);
@@ -89,7 +94,13 @@ export function registerInspectTools(
         Array.isArray(colorSchemes) && colorSchemes.length > 0
           ? [...new Set(colorSchemes)]
           : [colorScheme];
-      const hasBreakpoints = Array.isArray(breakpoints) && breakpoints.length > 0;
+      const effectiveBreakpoints: BreakpointPreset[] | undefined =
+        Array.isArray(breakpoints) && breakpoints.length > 0
+          ? breakpoints
+          : viewport
+            ? [viewport]
+            : undefined;
+      const hasBreakpoints = Boolean(effectiveBreakpoints && effectiveBreakpoints.length > 0);
 
       const runCapture = async () => {
         if (resolvedThemes.length === 1 && !hasBreakpoints) {
@@ -123,7 +134,7 @@ export function registerInspectTools(
           const themePrefix = theme ? `[${theme}] ` : '';
           await manager.withEmulatedMedia({ colorScheme: theme, reducedMotion }, async () => {
             if (hasBreakpoints) {
-              const captures = await manager.withBreakpointMetrics(breakpoints!, async (bp, dims) => {
+              const captures = await manager.withBreakpointMetrics(effectiveBreakpoints!, async (bp, dims) => {
                 const overflowCheck = await evaluateInPage(page, () => {
                   const doc = document.documentElement;
                   return {

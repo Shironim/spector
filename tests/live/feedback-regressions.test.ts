@@ -61,6 +61,42 @@ test('spector_interact triggers click/scrollTo and URL mismatch prevents mutatio
   await page.close();
 });
 
+test('spector_interact click navigation succeeds same-tab and hidden selector fails fast with DOM hints', async () => {
+  const page = await browser.newPage(); const manager = new CdpSessionManager(); seedSessionManager(manager, { page });
+  let handler!: Function;
+  registerInteractTool({ registerTool: (_name: string, _cfg: unknown, fn: Function) => { handler = fn; } } as any, manager);
+  await page.route('http://nav-interact.test/**', route => {
+    const url = route.request().url();
+    if (url.endsWith('/next')) {
+      return route.fulfill({ contentType: 'text/html', body: '<h1>Next Page</h1>' });
+    }
+    return route.fulfill({
+      contentType: 'text/html',
+      body: '<a id="go-next" href="/next">Next</a><div id="submenu" style="display:none"><a id="hidden-link" href="/penjualan">Penjualan</a></div><button id="menu-btn">Penjualan</button>'
+    });
+  });
+  await page.goto('http://nav-interact.test/');
+
+  const startedAt = Date.now();
+  const hiddenFail = await handler({ action: 'click', selector: '#hidden-link', waitForSelectorTimeoutMs: 300, waitAfterMs: 0 });
+  expect(Date.now() - startedAt).toBeLessThan(2000);
+  expect(hiddenFail.isError).toBe(true);
+  const failBody = JSON.parse(hiddenFail.content[0].text);
+  expect(failBody.data.code).toBe('ELEMENT_NOT_READY');
+  expect(failBody.data.matchedInDom).toBe(1);
+  expect(failBody.data.visible).toBe(false);
+  expect(failBody.data.hiddenByAncestor).toBe('#submenu');
+
+  const navRes = await handler({ action: 'click', selector: '#go-next', waitAfterMs: 100 });
+  expect(navRes.isError).not.toBe(true);
+  const navBody = JSON.parse(navRes.content[0].text);
+  expect(navBody.status).toBe('ok');
+  expect(navBody.navigated).toBe(true);
+  expect(navBody.previousUrl).toBe('http://nav-interact.test/');
+  expect(navBody.currentUrl).toBe('http://nav-interact.test/next');
+  await page.close();
+}, 15000);
+
 test('metadata redacts credentials, query values and fragment but keeps target identity', async () => {
  const page = await browser.newPage(); const manager = new CdpSessionManager(); seedSessionManager(manager, { page });
  await page.route('http://fixture.test/**', route => route.fulfill({body:'<div>Fixture</div>'}));

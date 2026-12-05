@@ -468,6 +468,15 @@ export class CdpSessionManager {
       return Promise.resolve();
     }
     this.attachedPages.add(page);
+    this.listenPage(page, 'framenavigated', (frame) => {
+      try {
+        if (frame === page.mainFrame()) {
+          this.authoritativeUrls.delete(page);
+        }
+      } catch {
+        // Ignore frame inspection errors while page is closing.
+      }
+    });
     this.listenPage(page, 'close', () => {
       for (const { event, listener } of this.pageListeners.get(page) ?? []) page.off(event as any, listener as any);
       this.pageListeners.delete(page);

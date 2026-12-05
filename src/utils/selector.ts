@@ -3,12 +3,20 @@ const PSEUDO_CLASS_NAMES =
 
 const PSEUDO_RE = new RegExp(`^(?:${PSEUDO_CLASS_NAMES})(?:\\(|$)`);
 
+const PLAYWRIGHT_ENGINE_PREFIX_RE = /^(?:text|role|xpath|css|id|data-testid|data-test|data-cy)\s*=/i;
+
+export function isPlaywrightSelectorEngine(selector: string): boolean {
+  const trimmed = selector.trim();
+  return PLAYWRIGHT_ENGINE_PREFIX_RE.test(trimmed) || trimmed.includes('>>');
+}
+
 /**
  * Escapes Tailwind CSS utility class characters (brackets, colons, slashes, dots, percents)
- * while preserving real CSS pseudo-classes such as :nth-of-type(2) or :hover.
+ * while preserving real CSS pseudo-classes such as :nth-of-type(2) or :hover,
+ * and leaving Playwright selector engines (text=, role=, xpath=, etc.) untouched.
  */
 export function escapeTailwindSelector(selector: string): string {
-  if (!selector) return selector;
+  if (!selector || isPlaywrightSelectorEngine(selector)) return selector;
   return selector.replace(
     /\.([a-zA-Z0-9_\-:/%]+(?:\.\d+)?(?:\[[^\]]+\][a-zA-Z0-9_\-:/%]*)?)/g,
     (_match, className) => {
@@ -202,6 +210,113 @@ function getSourceFile(el) {
   }
   return fallbackFile;
 }
+`;
+
+export const IN_BROWSER_STYLE_AND_VISIBILITY_FN = `
+const styleCache = new WeakMap();
+const getStyle = (el) => {
+  let cs = styleCache.get(el);
+  if (!cs) {
+    cs = window.getComputedStyle(el);
+    styleCache.set(el, cs);
+  }
+  return cs;
+};
+
+const hiddenCache = new WeakMap();
+const isHiddenOrInHiddenAncestor = (el) => {
+  const cached = hiddenCache.get(el);
+  if (cached !== undefined) return cached;
+  const cs = getStyle(el);
+  if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || cs.contentVisibility === 'hidden') {
+    hiddenCache.set(el, true);
+    return true;
+  }
+  const parent = el.parentElement;
+  const hidden = parent && parent !== document.documentElement
+    ? isHiddenOrInHiddenAncestor(parent)
+    : false;
+  hiddenCache.set(el, hidden);
+  return hidden;
+};
+`;
+
+export const IN_BROWSER_DOM_SAMPLER_FN = `
+const buildSkippedRows = (elements, maxElements) => {
+  const skippedRows = new Set();
+  if (elements.length <= maxElements) return skippedRows;
+  const rowGroups = new Map();
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
+    const tag = el.tagName ? el.tagName.toLowerCase() : '';
+    const role = el.getAttribute ? el.getAttribute('role') : '';
+    const parent = el.parentElement;
+    if (!parent) continue;
+    const pTag = parent.tagName ? parent.tagName.toLowerCase() : '';
+    const pRole = parent.getAttribute ? parent.getAttribute('role') : '';
+    if ((tag === 'tr' && pTag === 'tbody') || (role === 'row' && pRole === 'rowgroup')) {
+      let rows = rowGroups.get(parent);
+      if (!rows) { rows = []; rowGroups.set(parent, rows); }
+      rows.push(el);
+    }
+  }
+  rowGroups.forEach((rows) => {
+    if (rows.length > 4) {
+      for (let r = 3; r < rows.length - 1; r++) {
+        skippedRows.add(rows[r]);
+      }
+    }
+  });
+  return skippedRows;
+};
+
+const isInSkippedRow = (el, skippedRows) => {
+  if (skippedRows.size === 0) return false;
+  let curr = el;
+  while (curr && curr !== document.body && curr !== document.documentElement) {
+    if (skippedRows.has(curr)) return true;
+    curr = curr.parentElement;
+  }
+  return false;
+};
+
+const prioritizeOpenDialogs = (elements, maxElements, hasRootSelector) => {
+  if (hasRootSelector || elements.length <= maxElements) return elements;
+  const dialogRoots = new Set();
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
+    if (typeof el.getAttribute !== 'function') continue;
+    const role = el.getAttribute('role');
+    const ariaModal = el.getAttribute('aria-modal');
+    if ((role === 'dialog' || ariaModal === 'true') && !isHiddenOrInHiddenAncestor(el)) {
+      dialogRoots.add(el);
+    }
+  }
+  if (dialogRoots.size === 0) return elements;
+  const dialogEls = [];
+  const restEls = [];
+  const inDialogCache = new WeakMap();
+  const isInOpenDialog = (el) => {
+    const cached = inDialogCache.get(el);
+    if (cached !== undefined) return cached;
+    if (dialogRoots.has(el)) {
+      inDialogCache.set(el, true);
+      return true;
+    }
+    const parent = el.parentElement;
+    const inside = parent && parent !== document.body && parent !== document.documentElement
+      ? isInOpenDialog(parent)
+      : false;
+    inDialogCache.set(el, inside);
+    return inside;
+  };
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
+    if (isInOpenDialog(el)) dialogEls.push(el);
+    else restEls.push(el);
+  }
+  return dialogEls.length > 0 ? [...dialogEls, ...restEls] : elements;
+};
 `;
 
 export function normalizeSelectorPattern(selector: string): string {

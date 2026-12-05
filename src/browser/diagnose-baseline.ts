@@ -54,8 +54,9 @@ export class DiagnoseBaselineStore {
     url: string;
     rootSelector?: string;
     viewportKey?: string;
+    colorScheme?: string;
   }): string {
-    return [parts.targetId, parts.url, parts.rootSelector ?? '', parts.viewportKey ?? ''].join('|');
+    return [parts.targetId, parts.url, parts.rootSelector ?? '', parts.viewportKey ?? '', parts.colorScheme ?? ''].join('|');
   }
 
   public diffAgainstPrevious(key: string, current: DiagnoseSummaryCounts): DiagnoseDelta | undefined {

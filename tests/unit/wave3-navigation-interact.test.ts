@@ -4,6 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createSpectorServer } from '../../src/index.js';
 import { CdpSessionManager, validateNavigationUrl } from '../../src/browser/cdp-session.js';
 import { SpectorError } from '../../src/utils/mcp-response.js';
+import { escapeTailwindSelector } from '../../src/utils/selector.js';
 
 describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
   test('validateNavigationUrl allows local dev hosts, relative paths, and same-origin routes while blocking external origins & dangerous protocols', () => {
@@ -176,6 +177,99 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
         'scrollY:420',
         'scrollIntoView:#missing'
       ]);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  test('spector_interact allows same-tab click navigation, preserves Playwright engines, and returns DOM diagnostics on missing/hidden selectors', async () => {
+    expect(escapeTailwindSelector('text="v1.0"')).toBe('text="v1.0"');
+    expect(escapeTailwindSelector('role=button[name="Save.Now"]')).toBe('role=button[name="Save.Now"]');
+
+    const manager = new CdpSessionManager();
+    let currentUrl = 'http://localhost:3001/dashboard';
+    let currentDocId = 'document-1';
+    let clickShouldTimeout = false;
+
+    const fakePage = {
+      isClosed: () => false,
+      url: () => currentUrl,
+      locator: () => ({
+        first: () => ({
+          waitFor: async () => {
+            if (clickShouldTimeout) throw new Error('Timeout 2000ms exceeded');
+          },
+          click: async () => {
+            currentUrl = 'http://localhost:3001/services?tabs=siap-diambil';
+            currentDocId = 'document-2';
+          },
+          hover: async () => {}
+        })
+      }),
+      evaluate: async (fnOrExpr: Function | string) => {
+        if (typeof fnOrExpr === 'string' && fnOrExpr.includes('matchedInDom')) {
+          return {
+            matchedInDom: 1,
+            visible: false,
+            hiddenByAncestor: '#sidebar-submenu',
+            candidates: [{ selector: '#nav-penjualan-toggle', tag: 'button', text: 'Penjualan' }]
+          };
+        }
+        return { scrollY: 0, activeElementTag: 'a' };
+      }
+    } as any;
+
+    (manager as any).page = fakePage;
+    manager.ensurePage = async () => fakePage;
+    manager.pageUrl = () => currentUrl;
+    manager.documentId = () => currentDocId;
+    manager.resolvePageInfo = async () => ({ targetId: 'target-1', type: 'page', title: 'Services', url: currentUrl });
+    manager.assertTarget = (_page, expectedUrl) => {
+      if (expectedUrl !== currentUrl) {
+        throw new SpectorError('TARGET_CHANGED', 'URL mismatch');
+      }
+    };
+    manager.runBrowserOperation = (async (fn: () => Promise<unknown>, allowNavigation = false) => {
+      const prev = currentUrl;
+      const res = await fn();
+      if (!allowNavigation && currentUrl !== prev) {
+        throw new SpectorError('TARGET_CHANGED', 'Navigation blocked');
+      }
+      return res;
+    }) as any;
+
+    const server = createSpectorServer(manager);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'wave3-nav-click-test', version: '1.0.0' });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    try {
+      const navClickRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'click', selector: 'a[href="/services"]', waitAfterMs: 0 }
+      });
+      expect(navClickRes.isError).not.toBe(true);
+      const navBody = JSON.parse((navClickRes.content as Array<{ text: string }>)[0].text);
+      expect(navBody.status).toBe('ok');
+      expect(navBody.navigated).toBe(true);
+      expect(navBody.previousUrl).toBe('http://localhost:3001/dashboard');
+      expect(navBody.currentUrl).toBe('http://localhost:3001/services?tabs=siap-diambil');
+      expect(navBody.documentId).toBe('document-2');
+
+      clickShouldTimeout = true;
+      const hiddenRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'click', selector: 'a[href$="/penjualan"]', waitAfterMs: 0 }
+      });
+      expect(hiddenRes.isError).toBe(true);
+      const hiddenBody = JSON.parse((hiddenRes.content as Array<{ text: string }>)[0].text);
+      expect(hiddenBody.data.code).toBe('ELEMENT_NOT_READY');
+      expect(hiddenBody.data.matchedInDom).toBe(1);
+      expect(hiddenBody.data.visible).toBe(false);
+      expect(hiddenBody.data.hiddenByAncestor).toBe('#sidebar-submenu');
+      expect(hiddenBody.data.candidates[0].selector).toBe('#nav-penjualan-toggle');
     } finally {
       await client.close();
       await server.close();
