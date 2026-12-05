@@ -4,60 +4,50 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Compatible-green.svg?style=flat-square)](https://modelcontextprotocol.io)
 
-**Spector** is a visual annotation and CSS forensics MCP server for your live Google Chrome session over Chrome DevTools Protocol (CDP). Point at any element or region with `Alt + P`, add an optional note, and give your AI coding agent a Design Blueprint with computed CSS and layout forensics — then verify Before vs After diffs after edits. Works across Vue, Nuxt, React, Next.js, Svelte, and plain HTML.
+**Spector** is a 6-tool visual annotation and CSS forensics MCP server for live Google Chrome sessions over Chrome DevTools Protocol (CDP). Point at any element or region with `Alt + P`, add an optional note, and give your AI coding agent a Design Blueprint with computed CSS and layout forensics — then verify Before vs After diffs after edits.
 
 ---
 
-## Core Capabilities
+## Prerequisites
 
-- **Session-Preserving Chrome Attach (`spector_attach`, `spector_tabs`):** Connects to local Chrome (`localhost`, `127.0.0.1`, `::1`), keeping cookies, auth sessions, and `.test`/Docker domains intact without closing your browser on disconnect. Navigates local dev or same-origin routes with automatic per-tab log clearing (`clearLogsOnNavigate: true`).
-- **Point → Annotate → Send Overlay (`Alt + P` & `spector_picker`):**
-  - Click an element or drag a region automatically (no mode toggles).
-  - Step up or down the DOM tree with `↑`/`↓` (or `Shift + Scroll`) before locking selection.
-  - Add notes in the floating popover, queue multiple pins (`+ Pin`), or compare Target A vs Reference B across tabs.
-  - **Auto-Forensics on Pin:** Attaches overridden CSS cascade rules and targeted layout traps (overflow, sticky clipping, stacking context, inactive CSS) whenever anomalies exist.
-  - **Before/After Pin Verification (`action: "verify"`):** Re-captures a pinned selector after code edits or HMR and returns `rectDelta`, `styleChanges`, `forensicsDelta`, and a cropped PNG.
-- **Compact UI & CSS Forensics (`spector_diagnose`):**
-  - **Grouped compact output (`detail: "compact"` default):** Collapses repetitive findings by selector pattern (e.g. table rows) to keep context lean; pass `detail: "full"` for raw ungrouped arrays.
-  - **Layout & clipping traps:** Detects document horizontal overflow, scrollable table overflow (`internalHorizontalScroll`), viewport/container-clipped interactive elements (`clippedInViewport`), sticky/z-index traps, inactive CSS, and broken images/fonts, with smart table-row sampling when pages exceed `maxElements`.
-  - **WCAG AA & mobile touch targets:** Audits computed color contrast, missing accessible names, heading hierarchy, and mobile `<44px` touch targets (including top-10 selectors in `breakpointAudits` or via `viewport: "mobile"`).
-  - **DOM → Source File Mapping (`sourceFile`):** Resolves dev-mode component paths for Vue 3/Nuxt (`__vueParentComponent`), React 17/18 (`_debugSource`), and React 19 (`_debugStack`).
-  - **Before vs After Session Diff (`delta`) & Clean Logs:** Tracks lightweight per-URL baselines to report metric deltas across runs, and isolates console/network errors by `current-document`, `active-tab`, or `browser-session`.
-- **Multi-Breakpoint & Multi-Theme Snapshots (`spector_capture_screenshot`):** Captures element, page, `mobile`/`tablet`/`desktop` breakpoints, and batch `colorSchemes: ["light", "dark"]` PNGs with optional `reducedMotion`, `hideDevtoolsOverlays` (Nuxt, Vue, Next.js, Vite, TanStack), and `hideSelectors`, restoring the original viewport and styles afterward.
+- **Google Chrome or Chromium** installed locally (`CHROME_PATH` env var overrides auto-detection).
+- **Node.js** (required only when installing or running via `npm` / `npx`; standalone binaries have no runtime dependency).
+- **Bun** (required only for building or running tests from source).
 
 ---
 
 ## Quick Start
 
-### 1. Install & Initialize
+### 1. Install & Verify
 
-**Standalone binary (no Node.js or Bun required):**
+**Standalone binary (Linux & macOS, x64 / arm64):**
 
-```bash
-# Linux & macOS (x64 / arm64)
+```sh
 curl -fsSL https://raw.githubusercontent.com/Shironim/spector/master/install.sh | sh
 ```
 
+**Standalone binary (Windows PowerShell x64):**
+
 ```powershell
-# Windows (PowerShell x64)
 irm https://raw.githubusercontent.com/Shironim/spector/master/install.ps1 | iex
 ```
 
 **Or via npm:**
 
-```bash
+```sh
 npm i -g @dimassetoid/spector
 ```
 
-Then initialize the `spector-inspect` skill in your project:
+Verify installation and install the `spector-inspect` skill into `.agents/skills/` in your project:
 
-```bash
+```sh
+spector --version
 spector init
 ```
 
 ### 2. Configure Your MCP Client
 
-Add Spector to your MCP client configuration (Antigravity, Cursor, Claude Desktop, or OpenCode):
+Add Spector to your MCP client configuration (Antigravity, Cursor, Claude Desktop, or OpenCode) using the standalone binary:
 
 ```json
 {
@@ -70,7 +60,37 @@ Add Spector to your MCP client configuration (Antigravity, Cursor, Claude Deskto
 }
 ```
 
-Spector communicates over `stdin`/`stdout` (internal logs go to `stderr`). Start Chrome with `--remote-debugging-port=9222` or let `spector_attach` auto-launch a dedicated per-user dev profile (`CHROME_PATH` env var supported on Linux/macOS/Windows). The `Alt + P` overlay is active on all attached tabs.
+If you use the npm package without a global install (also printed by `spector init`), use `npx`:
+
+```json
+{
+  "mcpServers": {
+    "spector": {
+      "command": "npx",
+      "args": ["-y", "@dimassetoid/spector", "serve"]
+    }
+  }
+}
+```
+
+Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). Start Chrome with `--remote-debugging-port=9222` or let `spector_attach` auto-launch a dedicated per-user dev profile.
+
+---
+
+## Core Capabilities
+
+- **Session-Preserving Chrome Attach (`spector_attach`, `spector_tabs`):** Connects to local Chrome (`localhost`, `127.0.0.1`, `::1`), keeping cookies, auth sessions, and `.test`/Docker dev domains intact without closing Chrome on disconnect. Navigates local dev or same-origin routes with automatic per-tab log clearing (`clearLogsOnNavigate: true`).
+- **Point → Annotate → Send Overlay (`Alt + P` & `spector_picker`):**
+  - Click an element or drag a region automatically, and step up/down the DOM tree with `↑`/`↓` (or `Shift + Scroll`).
+  - Add notes, queue up to `10` pins (`+ Pin`), compare Target A vs Reference B across tabs, or snapshot selectors programmatically (`action: "snapshot"`).
+  - **Auto-Forensics & Before/After Verification (`action: "verify"`):** Attaches overridden CSS cascade rules and layout traps on pin, then returns `rectDelta`, `styleChanges`, `forensicsDelta`, and a cropped PNG after edits.
+- **Compact UI & CSS Forensics (`spector_diagnose`):**
+  - **Grouped compact output (`detail: "compact"` default):** Collapses repetitive findings by selector pattern; pass `detail: "full"` for raw arrays.
+  - **Layout & clipping traps:** Detects document horizontal overflow, scrollable table overflow (`internalHorizontalScroll`), viewport/container-clipped interactive elements (`clippedInViewport`), sticky/z-index traps, inactive CSS, and broken images/fonts, prioritizing open `[role="dialog"]` / `[aria-modal="true"]` roots and sampling repetitive table rows when exceeding `maxElements` (`1200` default, `2500` max).
+  - **WCAG 2.2 accessibility & multi-theme (`colorSchemes`):** Audits computed color contrast (excluding `aria-hidden="true"` non-interactive subtrees and pure decorative separators), missing accessible names, heading hierarchy, and mobile touch targets separated into `error` (`<24px` non-inline) and `advisory` (`24–43px`).
+  - **DOM → Source File Mapping (`sourceFile`):** Resolves dev-mode component paths for Vue 3/Nuxt (`__vueParentComponent`), React 17/18 (`_debugSource`), and React 19 (`_debugStack`).
+  - **Session Diff (`delta`) & Scoped Logs:** Tracks per-`(targetId, url, rootSelector, viewportKey, colorScheme)` baselines across runs and isolates console/network logs by `current-document`, `active-tab`, or `browser-session`.
+- **Viewport, Breakpoint & Theme Snapshots (`spector_capture_screenshot`, `spector_interact`):** Captures single `viewport`, `mobile`/`tablet`/`desktop` `breakpoints`, and batch `colorSchemes: ["light", "dark"]` PNGs with `hideDevtoolsOverlays` / `hideSelectors` and automatic viewport/media restoration; triggers `click` (allowing same-tab navigations), `hover`, and `scrollTo` with DOM existence & candidate hints on failure.
 
 ---
 
@@ -79,28 +99,24 @@ Spector communicates over `stdin`/`stdout` (internal logs go to `stderr`). Start
 | Tool | Purpose |
 | :--- | :--- |
 | `spector_attach` | Connects to a local Chrome CDP endpoint (auto-launches if enabled). |
-| `spector_tabs` | Lists open tabs (`"list"`), switches active tab (`"select"`), reloads (`"reload"`), or navigates local dev / same-origin routes (`"navigate"`, `clearLogsOnNavigate: true`). |
-| `spector_picker` | Retrieves `Alt+P` Blueprints + auto-forensics (`"get"`), opens the overlay (`"pick"`), snapshots a selector (`"snapshot"`), verifies Before vs After diffs (`"verify"`), or clears the queue (`"clear"`). |
-| `spector_diagnose` | Runs grouped (`detail: "compact"`) layout/scroll/clipping forensics, WCAG AA contrast & mobile touch targets (`viewport`), DOM→`sourceFile` mapping, optional design tokens (`includeTokens`), CDP CSS cascade, session `delta`, and scoped console/network logs (`runtimeScope`). |
-| `spector_capture_screenshot` | Captures element, page, `mobile`/`tablet`/`desktop` breakpoints, and batch `colorSchemes: ["light", "dark"]` PNGs with optional `hideDevtoolsOverlays` / `hideSelectors` and automatic viewport & media restoration. |
-| `spector_interact` | Triggers lightweight UI states (`click`, `hover`, `scrollTo`) to open dropdowns, tabs, modals, or scroll sections during visual audits. |
+| `spector_tabs` | Lists open tabs (`"list"`), switches active tab (`"select"`), reloads (`"reload"`), or navigates local dev / same-origin routes (`"navigate"`). |
+| `spector_picker` | Retrieves `Alt + P` Blueprints + auto-forensics (`"get"`), opens the overlay (`"pick"`), snapshots a selector (`"snapshot"`), verifies Before vs After diffs (`"verify"`), or clears the queue (`"clear"`). |
+| `spector_diagnose` | Runs grouped layout/scroll/clipping forensics, WCAG 2.2 contrast & tiered touch targets, `sourceFile` mapping, optional design tokens (`includeTokens`), CDP CSS cascade, `colorSchemes` contrast matrix, session `delta`, and scoped runtime logs. |
+| `spector_capture_screenshot` | Captures element, page, single `viewport`, `mobile`/`tablet`/`desktop` `breakpoints`, and batch `colorSchemes` PNGs with optional overlay hiding and automatic viewport & media restoration. |
+| `spector_interact` | Triggers lightweight UI states (`click` including same-tab navigation, `hover`, `scrollTo`) with Playwright selector support and DOM candidate diagnostics on failure. |
 
----
-
-## Documentation
-
-Detailed tool contracts, engine invariants, and resource budgets are maintained in **[`docs/feature/README.md`](docs/feature/README.md)**.
+Full parameter contracts, engine invariants, and resource budgets live in **[docs/feature/README.md](docs/feature/README.md)**.
 
 ---
 
 ## Development
 
-```bash
+```sh
 bun install
 bun test tests/unit
 bunx --no-install tsc --noEmit
 bun run build
-bun run test:regressions   # Requires local Chrome (or SPECTOR_TEST_CHROME)
+bun run test:regressions   # Requires local Chrome or SPECTOR_TEST_CHROME
 ```
 
 ---

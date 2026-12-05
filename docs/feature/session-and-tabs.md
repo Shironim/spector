@@ -12,7 +12,7 @@ Connects Spector to a local Google Chrome instance over Chrome DevTools Protocol
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `cdpUrl` | `string` | `"http://localhost:9222"` | Chrome remote debugging endpoint (`http://`, `https://`, `ws://`, or `wss://`). **Loopback-only** (`localhost`, `127.0.0.1`, or `::1`). |
+| `cdpUrl` | `string` | `"http://localhost:9222"` | Chrome remote debugging endpoint (`http://`, `https://`, `ws://`, or `wss://`). **Loopback-only** (`localhost`, `127.0.0.1`, `::1`, or `[::1]`). |
 | `autoSelectActiveTab` | `boolean` | `true` | On first connection, selects the last tab in browser context order (not OS window focus). Reattaching preserves the already-selected target. |
 | `autoLaunch` | `boolean` | `true` | Launches a dedicated Chrome dev profile using the port from `cdpUrl` if Chrome is not already running (skipped for `ws://`/`wss://` endpoints). |
 
@@ -45,3 +45,4 @@ Unified tab discovery and switching tool.
 - Opening new tabs or reattaching to the same connected context **does not hijack** the currently selected tab.
 - If the selected tab is closed externally, dependent operations fail with `TARGET_CHANGED`. Recover explicitly via `spector_tabs({ action: "list" })` and `spector_tabs({ action: "select", ... })`.
 - If no tab matches the filter, returns `TAB_NOT_FOUND`.
+- `action: "navigate"` permits `http://` and `https://` URLs targeting local dev hosts (`localhost`, `127.0.0.1`, `::1`, `[::1]`, `*.localhost`, `*.test`, `*.local`) or the active tab's origin; external origins and non-HTTP protocols fail with `NAVIGATION_DENIED`.
