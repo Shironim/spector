@@ -63,7 +63,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       .boolean()
       .optional()
       .default(true)
-      .describe('Run WCAG AA contrast, missing accessible names, heading hierarchy, and mobile touch-target (<44px) audit (default: true)'),
+      .describe('Run WCAG 2.2 AA contrast, missing accessible names, heading hierarchy, and tiered mobile touch-target (<24px error, 24-43px advisory) audit (default: true)'),
     includeTokens: z
       .boolean()
       .optional()
@@ -105,7 +105,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
     'spector_diagnose',
     {
       title: 'Layout, CSS Cascade & Runtime Forensics',
-      description: '[UI FORENSICS & CSS CASCADE] Diagnoses horizontal overflow culprits, scrollable table overflow, viewport-clipped CTAs, sticky/content clipping traps, z-index stacking traps, inactive CSS hints, broken images/fonts, WCAG AA contrast & mobile touch targets, DOM-to-source mapping, optional design-token distribution, CDP CSS cascade overrides, multi-breakpoint audits, before/after delta, and runtime errors.',
+      description: '[UI FORENSICS & CSS CASCADE] Diagnoses horizontal overflow culprits, scrollable table overflow, viewport-clipped CTAs, sticky/content clipping traps, z-index stacking traps, inactive CSS hints, broken images/fonts, WCAG 2.2 contrast & tiered mobile touch targets, DOM-to-source mapping, optional design-token distribution, CDP CSS cascade overrides, multi-breakpoint audits, before/after delta, and runtime errors.',
       inputSchema: diagnoseSchema,
       annotations: {
         readOnlyHint: true,

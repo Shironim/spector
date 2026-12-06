@@ -72,8 +72,7 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
     includeScreenshot: z
       .boolean()
       .optional()
-      .default(true)
-      .describe('Include cropped screenshot(s); set false for a smaller response without losing pin metadata (default: true)'),
+      .describe('Include cropped screenshot(s); defaults to true for get/pick/verify and false for snapshot'),
     clearAfterRead: z
       .boolean()
       .optional()
@@ -115,7 +114,7 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
     'spector_picker',
     {
       title: 'Visual Pin Picker, A/B Compare & Before/After Verify',
-      description: '[HUMAN-TO-AI VISUAL PICKER & VERIFIER] Retrieves Alt+P pinned Design Blueprint(s) with auto-forensics (action: "get"), launches the point-then-annotate overlay (action: "pick"), verifies Before vs After diffs on a pinned element after code edits (action: "verify"), or clears the pin queue (action: "clear").',
+      description: '[HUMAN-TO-AI VISUAL PICKER & VERIFIER] Retrieves Alt+P pinned Design Blueprint(s) with auto-forensics (action: "get"), launches the point-then-annotate overlay (action: "pick"), programmatically captures a selector blueprint (action: "snapshot"), verifies Before vs After diffs on a pinned element after code edits (action: "verify"), or clears the pin queue (action: "clear").',
       inputSchema: pickerSchema,
       annotations: {
         readOnlyHint: false,

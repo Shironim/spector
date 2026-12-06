@@ -14,20 +14,27 @@ import { registerInspectTools } from './tools/inspect.js';
 import { registerDiagnoseTool } from './tools/diagnose.js';
 import { registerInteractTool } from './tools/interact.js';
 import { handleInitCommand, handleHelpCommand } from './cli/init.js';
+import { registerSpectorPrompts, SPECTOR_INSTRUCTIONS } from './prompts.js';
 
 export function createSpectorServer(
   manager = CdpSessionManager.getInstance()
 ): McpServer {
-  const server = new McpServer({
-    name: 'spector',
-    version: SPECTOR_VERSION
-  });
+  const server = new McpServer(
+    {
+      name: 'spector',
+      version: SPECTOR_VERSION
+    },
+    {
+      instructions: SPECTOR_INSTRUCTIONS
+    }
+  );
 
   registerSessionTools(server, manager);
   registerPickerTools(server, manager);
   registerInspectTools(server, manager);
   registerDiagnoseTool(server, manager);
   registerInteractTool(server, manager);
+  registerSpectorPrompts(server);
 
   return server;
 }

@@ -40,6 +40,42 @@ describe('MCP Tool Registration & Wire-Level Protocol Contract (Spector Slim)', 
       const diagnoseTool = tools.find(t => t.name === 'spector_diagnose');
       assert.strictEqual(diagnoseTool?.annotations?.readOnlyHint, true);
 
+      // Verify MCP server instructions and 3 core prompts are exposed
+      const instructions = client.getInstructions();
+      assert.ok(instructions && instructions.includes('spector_picker'), 'Server should expose SPECTOR_INSTRUCTIONS');
+      const { prompts } = await client.listPrompts();
+      const promptNames = prompts.map(p => p.name).sort();
+      assert.deepStrictEqual(promptNames, ['audit-responsive-layout', 'inspect-pinned-ui', 'verify-ui-fix']);
+      const pickedPrompt = await client.getPrompt({ name: 'inspect-pinned-ui', arguments: { includeHoverState: 'true' } });
+      assert.ok(JSON.stringify(pickedPrompt.messages).includes('spector_picker'));
+
+      // Verify spector_picker(snapshot) defaults includeScreenshot to false unless explicitly true
+      let receivedIncludeScreenshot: boolean | undefined;
+      const origSnapshot = manager.snapshotSelector.bind(manager);
+      manager.snapshotSelector = (async (opts: { selector: string; role?: any; note?: string; includeScreenshot?: boolean }) => {
+        receivedIncludeScreenshot = opts.includeScreenshot;
+        return {
+          pin: {
+            id: 'snap-1',
+            role: opts.role ?? 'single',
+            selectionMode: 'element',
+            selector: opts.selector,
+            url: 'http://localhost:5173',
+            title: 'Test',
+            tag: 'main',
+            rect: { x: 0, y: 0, width: 100, height: 100 },
+            styles: {},
+            createdAt: new Date().toISOString(),
+          },
+        } as any;
+      }) as typeof manager.snapshotSelector;
+      try {
+        await client.callTool({ name: 'spector_picker', arguments: { action: 'snapshot', selector: 'main' } });
+        assert.strictEqual(receivedIncludeScreenshot, false, 'snapshot action should default includeScreenshot to false');
+      } finally {
+        manager.snapshotSelector = origSnapshot;
+      }
+
       // Verify wire-level tool invocation when unattached returns structured fail-safe error
       const pickerRes = await client.callTool({ name: 'spector_picker', arguments: { action: 'get' } });
       assert.strictEqual(pickerRes.isError, true);

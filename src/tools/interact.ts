@@ -196,7 +196,7 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
     'spector_interact',
     {
       title: 'Minimal UI Inspection Trigger',
-      description: '[MINIMAL UI STATE TRIGGER] Triggers lightweight UI states (click, hover, scrollTo) to open dropdowns, tabs, modals, navigate same-tab routes, or scroll sections during visual/CSS inspection. For multi-step forms or E2E flows, use agent-browser.',
+      description: '[MINIMAL UI STATE TRIGGER] Triggers lightweight UI states (click, hover, scrollTo) to open dropdowns, tabs, modals, navigate same-tab routes, or scroll sections during visual/CSS inspection. For multi-step forms or E2E flows, use a dedicated browser automation tool.',
       inputSchema: interactSchema,
       annotations: {
         readOnlyHint: false,
