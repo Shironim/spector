@@ -13,7 +13,7 @@ export function registerSessionTools(
       .string()
       .optional()
       .default('http://localhost:9222')
-      .describe('Chrome remote debugging endpoint on localhost (e.g. "http://localhost:9222" or "ws://127.0.0.1:.../devtools/browser/...")'),
+      .describe('Chrome remote debugging endpoint on localhost (e.g. "http://localhost:9222", "auto" for isolated per-window port/profile, or "shared" for 1 shared Chromium process with an isolated BrowserContext per window)'),
     autoSelectActiveTab: z
       .boolean()
       .optional()
@@ -23,7 +23,15 @@ export function registerSessionTools(
       .boolean()
       .optional()
       .default(true)
-      .describe('Automatically launch Chrome with remote debugging port enabled if not already running (default: true)')
+      .describe('Automatically launch Chrome with remote debugging port enabled if not already running (default: true)'),
+    headless: z
+      .boolean()
+      .optional()
+      .describe('Launch Chrome in headless mode (--headless=new) when autoLaunch spawns a new instance. Defaults to auto-detecting headless on Linux when DISPLAY/WAYLAND_DISPLAY is unset.'),
+    sessionKey: z
+      .string()
+      .optional()
+      .describe('Optional workspace or window key to isolate the Chrome user-data-dir profile across parallel windows.')
   };
 
   server.registerTool(
@@ -39,12 +47,14 @@ export function registerSessionTools(
         openWorldHint: false
       }
     },
-    instrumentHandler<{ cdpUrl?: string; autoSelectActiveTab?: boolean; autoLaunch?: boolean }>(
+    instrumentHandler<{ cdpUrl?: string; autoSelectActiveTab?: boolean; autoLaunch?: boolean; headless?: boolean; sessionKey?: string }>(
       'spector_attach',
-      async ({ cdpUrl, autoSelectActiveTab, autoLaunch }) => {
-        const result = await manager.attach(cdpUrl, autoSelectActiveTab ?? true, autoLaunch ?? true);
+      async ({ cdpUrl, autoSelectActiveTab, autoLaunch, headless, sessionKey }) => {
+        const result = await manager.attach(cdpUrl, autoSelectActiveTab ?? true, autoLaunch ?? true, headless, sessionKey);
         return jsonResponse({
           status: 'connected',
+          ...(result.cdpUrl ? { cdpUrl: result.cdpUrl } : {}),
+          ...(result.isolatedContext ? { isolatedContext: true } : {}),
           activeTab: {
             title: result.title,
             url: result.url,

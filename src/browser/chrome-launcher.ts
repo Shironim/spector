@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -97,17 +99,86 @@ export function findChromeExecutable(): string | null {
   return findExecutableOnPath(['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser']) ?? 'google-chrome';
 }
 
-function resolveDevProfileDir(): string {
+export function resolveDevProfileDir(profileKey?: string): string {
   let suffix = 'default';
   try {
     suffix = os.userInfo().username.replace(/[^a-zA-Z0-9_-]/g, '_') || 'default';
   } catch {
     // Fallback when userInfo is unavailable in minimal container environments.
   }
-  return path.join(os.tmpdir(), `spector_chrome_profile_${suffix}`);
+  const cleanKey = profileKey?.trim();
+  if (!cleanKey) {
+    return path.join(os.tmpdir(), `spector_chrome_profile_${suffix}`);
+  }
+  const digest = createHash('sha256').update(cleanKey).digest('hex').slice(0, 8);
+  return path.join(os.tmpdir(), `spector_chrome_profile_${suffix}_${digest}`);
 }
 
-export async function waitForCdp(cdpUrl: string, maxWaitMs = TIMEOUTS.CDP_WAIT_MS): Promise<boolean> {
+export async function allocateEphemeralCdpPort(): Promise<number> {
+  return await new Promise<number>((resolvePort, rejectPort) => {
+    const server = net.createServer();
+    server.unref();
+    server.once('error', rejectPort);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        server.close(() => rejectPort(new Error('Failed to allocate ephemeral port.')));
+        return;
+      }
+      const port = addr.port;
+      server.close((err) => {
+        if (err) rejectPort(err);
+        else resolvePort(port);
+      });
+    });
+  });
+}
+
+export const DEFAULT_SHARED_CDP_URL = 'http://127.0.0.1:9229';
+const SHARED_CHROME_LOCK_STALE_MS = 10_000;
+
+export function resolveSharedCdpUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.SPECTOR_SHARED_CDP_URL?.trim();
+  if (override) {
+    validateCdpEndpoint(override);
+    return override;
+  }
+  return DEFAULT_SHARED_CDP_URL;
+}
+
+export async function resolveIsolatedCdpUrl(
+  cdpUrl: string,
+  sessionKey?: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ cdpUrl: string; profileKey?: string; isolatedContext: boolean; contextKey?: string }> {
+  const trimmedKey = sessionKey?.trim() || undefined;
+  const normalized = cdpUrl.trim().toLowerCase();
+  if (normalized === 'shared' || (normalized === 'auto' && env.SPECTOR_SHARED_CHROME === '1')) {
+    return {
+      cdpUrl: resolveSharedCdpUrl(env),
+      profileKey: 'shared-daemon',
+      isolatedContext: true,
+      contextKey: trimmedKey ?? 'default',
+    };
+  }
+  if (normalized === 'auto') {
+    const port = await allocateEphemeralCdpPort();
+    return {
+      cdpUrl: `http://127.0.0.1:${port}`,
+      profileKey: trimmedKey ?? `port_${port}`,
+      isolatedContext: false,
+    };
+  }
+  validateCdpEndpoint(cdpUrl);
+  const port = extractCdpPort(cdpUrl);
+  return {
+    cdpUrl,
+    profileKey: trimmedKey ?? (port !== '9222' ? `port_${port}` : undefined),
+    isolatedContext: false,
+  };
+}
+
+export async function waitForCdp(cdpUrl: string, maxWaitMs: number = TIMEOUTS.CDP_WAIT_MS): Promise<boolean> {
   const endpoint = `${cdpUrl.replace(/\/$/, '')}/json/version`;
   const startTime = Date.now();
   while (Date.now() - startTime < maxWaitMs) {
@@ -122,29 +193,117 @@ export async function waitForCdp(cdpUrl: string, maxWaitMs = TIMEOUTS.CDP_WAIT_M
   return false;
 }
 
-export async function launchChromeForCdp(cdpUrl: string): Promise<boolean> {
+export function shouldUseHeadlessChrome(
+  explicit?: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (typeof explicit === 'boolean') return explicit;
+  if (platform === 'linux') {
+    return !env.DISPLAY?.trim() && !env.WAYLAND_DISPLAY?.trim();
+  }
+  return false;
+}
+
+export function buildChromeLaunchArgs(port: number | string, devProfile: string, headless: boolean): string[] {
+  const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${devProfile}`];
+  if (headless) {
+    args.push('--headless=new', '--disable-gpu', '--no-first-run');
+  }
+  return args;
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: any) {
+    return err?.code !== 'ESRCH';
+  }
+}
+
+function tryAcquireSharedChromeLock(lockPath: string): boolean {
+  try {
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
+    const fd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600);
+    try {
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
+    } finally {
+      fs.closeSync(fd);
+    }
+    return true;
+  } catch (err: any) {
+    if (err?.code !== 'EEXIST') return false;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as { pid?: number; startedAt?: number };
+      const stale =
+        (typeof parsed.pid === 'number' && !isPidAlive(parsed.pid)) ||
+        (typeof parsed.startedAt === 'number' && Date.now() - parsed.startedAt > SHARED_CHROME_LOCK_STALE_MS);
+      if (stale) {
+        fs.unlinkSync(lockPath);
+        return tryAcquireSharedChromeLock(lockPath);
+      }
+    } catch {
+      // Lock holder may be in flight.
+    }
+    return false;
+  }
+}
+
+export async function launchChromeForCdp(
+  cdpUrl: string,
+  options?: { headless?: boolean; profileKey?: string; sharedLockPath?: string }
+): Promise<boolean> {
   const chromeExe = findChromeExecutable();
   if (!chromeExe) return false;
 
-  const port = extractCdpPort(cdpUrl);
-  const devProfile = resolveDevProfileDir();
-  const child = spawn(
-    chromeExe,
-    [`--remote-debugging-port=${port}`, `--user-data-dir=${devProfile}`],
-    {
-      detached: true,
-      stdio: 'ignore'
-    }
-  );
-  try {
-    await new Promise<void>((resolve, reject) => {
-      child.once('error', reject);
-      child.once('spawn', resolve);
-    });
-  } catch (cause) {
-    throw new SpectorError('CHROME_CDP_UNAVAILABLE', `Chrome could not be launched using "${chromeExe}".`, undefined, { cause });
-  }
-  child.unref();
+  const isShared = options?.profileKey === 'shared-daemon' || Boolean(options?.sharedLockPath);
+  const lockPath = isShared
+    ? (options?.sharedLockPath ?? path.join(os.homedir(), '.spector', 'shared-chrome.lock'))
+    : null;
 
-  return await waitForCdp(cdpUrl, TIMEOUTS.CDP_WAIT_MS);
+  let lockHeld = false;
+  if (lockPath) {
+    lockHeld = tryAcquireSharedChromeLock(lockPath);
+    if (!lockHeld) {
+      // Another window holds the launch lock; wait for shared CDP endpoint to become ready.
+      return await waitForCdp(cdpUrl, TIMEOUTS.CDP_WAIT_MS);
+    }
+  }
+
+  try {
+    if (await waitForCdp(cdpUrl, 300)) return true;
+
+    const port = extractCdpPort(cdpUrl);
+    const devProfile = resolveDevProfileDir(options?.profileKey);
+    const headless = shouldUseHeadlessChrome(options?.headless);
+    const child = spawn(
+      chromeExe,
+      buildChromeLaunchArgs(port, devProfile, headless),
+      {
+        detached: true,
+        stdio: 'ignore'
+      }
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        child.once('error', reject);
+        child.once('spawn', resolve);
+      });
+    } catch (cause) {
+      throw new SpectorError('CHROME_CDP_UNAVAILABLE', `Chrome could not be launched using "${chromeExe}".`, undefined, { cause });
+    }
+    child.unref();
+
+    return await waitForCdp(cdpUrl, TIMEOUTS.CDP_WAIT_MS);
+  } finally {
+    if (lockHeld && lockPath) {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {
+        // ignore
+      }
+    }
+  }
 }

@@ -14,7 +14,7 @@ import { type BreakpointPreset, TIMEOUTS } from '../constants.js';
 import { TelemetryStore } from './telemetry-store.js';
 import { PinStore } from './pin-store.js';
 import { DiagnoseBaselineStore } from './diagnose-baseline.js';
-import { extractCdpPort, launchChromeForCdp, validateCdpEndpoint } from './chrome-launcher.js';
+import { extractCdpPort, launchChromeForCdp, resolveIsolatedCdpUrl, validateCdpEndpoint } from './chrome-launcher.js';
 import { HOTKEY_BINDING_SCRIPT, OVERLAY_ENGINE_SCRIPT } from './overlay-script.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
@@ -159,6 +159,7 @@ export class CdpSessionManager {
 
   private browser: Browser | null = null;
   private context: BrowserContext | null = null;
+  private ownedIsolatedContext = false;
   private page: Page | null = null;
   private cdpUrl = 'http://localhost:9222';
 
@@ -305,23 +306,43 @@ export class CdpSessionManager {
   public async attach(
     cdpUrl: string = 'http://localhost:9222',
     autoSelectActiveTab: boolean = true,
-    autoLaunch: boolean = true
-  ): Promise<ActiveTabInfo> {
-    validateCdpEndpoint(cdpUrl);
+    autoLaunch: boolean = true,
+    headless?: boolean,
+    sessionKey?: string
+  ): Promise<ActiveTabInfo & { cdpUrl?: string; isolatedContext?: boolean }> {
+    const isolated = await resolveIsolatedCdpUrl(cdpUrl, sessionKey);
     const { next, updatedTail } = serializeQueue(this.attachQueue, () =>
-      this.attachInternal(cdpUrl, autoSelectActiveTab, autoLaunch)
+      this.attachInternal(
+        isolated.cdpUrl,
+        autoSelectActiveTab,
+        autoLaunch,
+        headless,
+        isolated.profileKey,
+        isolated.isolatedContext,
+        isolated.contextKey
+      )
     );
     this.attachQueue = updatedTail;
-    return await next;
+    const info = await next;
+    return {
+      ...info,
+      cdpUrl: isolated.cdpUrl,
+      ...(isolated.isolatedContext ? { isolatedContext: true } : {}),
+    };
   }
 
-  private async connectOrLaunchBrowser(targetUrl: string, autoLaunch: boolean): Promise<Browser> {
+  private async connectOrLaunchBrowser(
+    targetUrl: string,
+    autoLaunch: boolean,
+    headless?: boolean,
+    profileKey?: string
+  ): Promise<Browser> {
     try {
       return await chromium.connectOverCDP(targetUrl, { timeout: TIMEOUTS.CDP_CONNECT_MS });
     } catch (connectError: unknown) {
       const isWebSocket = targetUrl.startsWith('ws:') || targetUrl.startsWith('wss:');
       if (!autoLaunch || isWebSocket) throw connectError;
-      const launched = await launchChromeForCdp(targetUrl);
+      const launched = await launchChromeForCdp(targetUrl, { headless, profileKey });
       if (!launched) throw connectError;
       return await chromium.connectOverCDP(targetUrl, { timeout: TIMEOUTS.CDP_CONNECT_MS });
     }
@@ -330,9 +351,13 @@ export class CdpSessionManager {
   private async attachInternal(
     targetUrl: string,
     autoSelectActiveTab: boolean,
-    autoLaunch: boolean
+    autoLaunch: boolean,
+    headless?: boolean,
+    profileKey?: string,
+    isolatedContext = false,
+    contextKey?: string
   ): Promise<ActiveTabInfo> {
-    if (this.browser?.isConnected() && this.cdpUrl === targetUrl && this.context) {
+    if (this.browser?.isConnected() && this.cdpUrl === targetUrl && this.context && this.ownedIsolatedContext === isolatedContext) {
       if (!this.page || this.page.isClosed()) throw new SpectorError('TARGET_CHANGED', 'Select a tab explicitly after target loss.');
       const pages = this.context.pages().filter(p => !p.isClosed());
       for (const p of pages) {
@@ -351,15 +376,24 @@ export class CdpSessionManager {
     try {
       if (this.browser) await this.disconnect();
 
-      const browser = await this.connectOrLaunchBrowser(targetUrl, autoLaunch);
-      const contexts = browser.contexts();
-      if (contexts.length === 0) {
-        await browser.close().catch(() => {});
-        throw new SpectorError('BROWSER_CONTEXT_UNAVAILABLE', 'Connected to Chrome CDP, but no browser contexts are available.');
+      const browser = await this.connectOrLaunchBrowser(targetUrl, autoLaunch, headless, profileKey);
+      let context: BrowserContext;
+      if (isolatedContext) {
+        context = await browser.newContext();
+        this.ownedIsolatedContext = true;
+        logger.debug('cdp_isolated_context_created', { contextKey: contextKey ?? 'default' });
+      } else {
+        const contexts = browser.contexts();
+        if (contexts.length === 0) {
+          await browser.close().catch(() => {});
+          throw new SpectorError('BROWSER_CONTEXT_UNAVAILABLE', 'Connected to Chrome CDP, but no browser contexts are available.');
+        }
+        context = contexts[0]!;
+        this.ownedIsolatedContext = false;
       }
 
       this.browser = browser;
-      this.context = contexts[0];
+      this.context = context;
       this.cdpUrl = targetUrl;
 
       this.contextPageListener = (newPage: Page) => {
@@ -407,6 +441,12 @@ export class CdpSessionManager {
     }
   }
 
+  private resolveDefaultAttachTarget(): string {
+    return process.env.SPECTOR_SHARED_CHROME === '1' && this.cdpUrl === 'http://localhost:9222'
+      ? 'shared'
+      : this.cdpUrl;
+  }
+
   public async ensurePage(): Promise<Page> {
     const bound = this.operations.currentPage;
     if (bound) {
@@ -423,7 +463,7 @@ export class CdpSessionManager {
       throw new SpectorError('TARGET_CHANGED', 'Selected target is closed or unavailable. Select a tab explicitly.');
     }
 
-    await this.attach(this.cdpUrl, true);
+    await this.attach(this.resolveDefaultAttachTarget(), true);
     if (!this.page) {
       throw new SpectorError('BROWSER_CONTEXT_UNAVAILABLE', 'No active page available. Please call spector_attach first.');
     }
@@ -432,7 +472,7 @@ export class CdpSessionManager {
 
   private async ensureContext(): Promise<BrowserContext> {
     if (!this.browser || !this.browser.isConnected() || !this.context) {
-      await this.attach(this.cdpUrl, true);
+      await this.attach(this.resolveDefaultAttachTarget(), true);
     }
     if (!this.context) {
       throw new SpectorError('BROWSER_CONTEXT_UNAVAILABLE', 'No active browser context available. Call spector_attach first.');
@@ -1062,12 +1102,20 @@ export class CdpSessionManager {
     this.pageListeners.clear();
 
     const browser = this.browser;
+    const context = this.context;
+    const ownedCtx = this.ownedIsolatedContext;
     this.browser = null;
     this.context = null;
+    this.ownedIsolatedContext = false;
     this.page = null;
     this.attachedPages = new WeakSet<Page>();
     this.watchedPages = new WeakSet<Page>();
     this.requestStartTimes.clear();
+
+    // Close only owned isolated BrowserContext so shared Chrome stays alive for sibling windows.
+    if (ownedCtx && context) {
+      await context.close().catch(() => {});
+    }
 
     // Closing Playwright's CDP client detaches Spector without shutting down the user's physical Chrome process.
     if (browser?.isConnected()) {

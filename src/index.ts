@@ -78,9 +78,13 @@ async function main() {
 
   logger.info('spector_started', { version: SPECTOR_VERSION, transport: 'stdio' });
 
-  // Attach eagerly if dev Chrome is already listening without blocking server readiness or shutdown.
+  // Attach eagerly if dev Chrome (or configured shared CDP endpoint) is already listening without blocking server readiness or shutdown.
+  const eagerCdpTarget =
+    process.env.SPECTOR_SHARED_CHROME === '1'
+      ? 'shared'
+      : process.env.SPECTOR_SHARED_CDP_URL?.trim() || 'http://localhost:9222';
   void CdpSessionManager.getInstance()
-    .attach('http://localhost:9222', true, false)
+    .attach(eagerCdpTarget, true, false)
     .then(info => {
       logger.info('cdp_eagerly_attached', { title: info.title, url: info.url });
     })
