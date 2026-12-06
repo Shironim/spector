@@ -21,6 +21,7 @@ import { enforceResponseBudget } from '../utils/result-budget.js';
 import { evaluateInPage } from '../utils/cdp.js';
 import { compactDiagnoseReport } from '../analyzers/diagnose-compactor.js';
 import { DiagnoseBaselineStore, summarizeDiagnoseReport } from '../browser/diagnose-baseline.js';
+import { setSpectorTelemetryDomain } from '../utils/telemetry-file.js';
 
 export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManager): void {
   const diagnoseSchema = {
@@ -278,6 +279,34 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       if (delta) {
         report.delta = delta;
       }
+      const totalIssues =
+        summaryCounts.horizontalOverflowCulprits +
+        summaryCounts.clippingTraps +
+        summaryCounts.internalHorizontalScroll +
+        summaryCounts.clippedInViewport +
+        summaryCounts.stackingTraps +
+        summaryCounts.brokenMedia +
+        summaryCounts.fontIssues +
+        summaryCounts.inactiveCss +
+        summaryCounts.contrastIssues +
+        summaryCounts.touchTargetIssues +
+        summaryCounts.missingNames +
+        summaryCounts.headingIssues +
+        summaryCounts.consoleErrors +
+        summaryCounts.failedNetwork;
+      setSpectorTelemetryDomain({
+        visited_elements: summaryCounts.visitedElements,
+        horizontal_overflow: summaryCounts.horizontalOverflowCulprits,
+        clipping_traps: summaryCounts.clippingTraps,
+        clipped_in_viewport: summaryCounts.clippedInViewport,
+        stacking_traps: summaryCounts.stackingTraps,
+        contrast_issues: summaryCounts.contrastIssues,
+        touch_target_issues: summaryCounts.touchTargetIssues,
+        console_errors: summaryCounts.consoleErrors,
+        failed_network: summaryCounts.failedNetwork,
+        total_issues: totalIssues,
+        ...(delta ? { delta_changed: delta.changed } : {}),
+      });
 
       const payload = detailMode === 'compact'
         ? { ...compactDiagnoseReport(report), metadata }

@@ -3,6 +3,7 @@ import { failSafeResponse } from './mcp-response.js';
 import type { McpToolResponse } from '../types.js';
 import { TELEMETRY_LIMITS } from '../constants.js';
 import { enforceResponseBudget } from './result-budget.js';
+import { runWithSpectorTelemetry, SpectorTelemetryStore } from './telemetry-file.js';
 
 const SENSITIVE_KEY_PATTERNS = [
   /password/i,
@@ -27,22 +28,45 @@ export function instrumentHandler<TArgs = Record<string, unknown>>(
     const start = Date.now();
     logger.debug('tool_invoked', { tool: toolName, args: sanitizeArgs(args) });
 
-    try {
-      const response = enforceResponseBudget(await execute(() => handler(args)));
-      const durationMs = Date.now() - start;
-      if (response.isError) {
-        logger.error('tool_failed', undefined, { tool: toolName, durationMs });
+    return await runWithSpectorTelemetry(async () => {
+      try {
+        const response = enforceResponseBudget(await execute(() => handler(args)));
+        const durationMs = Date.now() - start;
+        if (response.isError) {
+          const textItem = response.content?.find((c): c is { type: 'text'; text: string } => c.type === 'text');
+          const errText = textItem?.text;
+          logger.error('tool_failed', undefined, { tool: toolName, durationMs });
+          SpectorTelemetryStore.recordToolResponse(
+            { tool: toolName, durationMs, status: 'error', errorMessage: errText },
+            response
+          );
+          return response;
+        }
+        logger.info('tool_succeeded', { tool: toolName, durationMs });
+        SpectorTelemetryStore.recordToolResponse(
+          { tool: toolName, durationMs, status: 'success' },
+          response
+        );
         return response;
+      } catch (err: unknown) {
+        const durationMs = Date.now() - start;
+        // Playwright error call logs can include the text supplied to fill/press/select.
+        const containsInput = args !== null && typeof args === 'object' && 'value' in args;
+        logger.error('tool_failed', containsInput ? undefined : err, { tool: toolName, durationMs, ...(containsInput ? { inputErrorRedacted: true } : {}) });
+        const failed = failSafeResponse(toolName, err);
+        SpectorTelemetryStore.recordToolResponse(
+          {
+            tool: toolName,
+            durationMs,
+            status: 'error',
+            errorCode: err instanceof Error ? err.name : 'TOOL_ERROR',
+            errorMessage: containsInput ? 'Input error redacted.' : err instanceof Error ? err.message : String(err),
+          },
+          failed
+        );
+        return failed;
       }
-      logger.info('tool_succeeded', { tool: toolName, durationMs });
-      return response;
-    } catch (err: unknown) {
-      const durationMs = Date.now() - start;
-      // Playwright error call logs can include the text supplied to fill/press/select.
-      const containsInput = args !== null && typeof args === 'object' && 'value' in args;
-      logger.error('tool_failed', containsInput ? undefined : err, { tool: toolName, durationMs, ...(containsInput ? { inputErrorRedacted: true } : {}) });
-      return failSafeResponse(toolName, err);
-    }
+    });
   };
 }
 
