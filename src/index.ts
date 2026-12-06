@@ -13,7 +13,8 @@ import { registerPickerTools } from './tools/picker.js';
 import { registerInspectTools } from './tools/inspect.js';
 import { registerDiagnoseTool } from './tools/diagnose.js';
 import { registerInteractTool } from './tools/interact.js';
-import { handleInitCommand, handleHelpCommand } from './cli/init.js';
+import { handleInitCommand, handleHelpCommand, parseSpectorHarnesses, type SpectorHarness } from './cli/init.js';
+import { handleSpectorUpdate } from './cli/update.js';
 import { formatSpectorStatsText, SpectorTelemetryStore } from './utils/telemetry-file.js';
 import { registerSpectorPrompts, SPECTOR_INSTRUCTIONS } from './prompts.js';
 
@@ -45,13 +46,79 @@ async function main() {
   const command = args[0];
   const options = args.slice(1);
 
-  const knownCommands = ['serve', 'init', 'stats'];
+  const knownCommands = ['serve', 'init', 'update', 'stats'];
   const help = ['--help', '-h'];
   const version = ['--version', '-v'];
 
   if (command !== undefined && ![...knownCommands, ...help, ...version].includes(command)) {
     console.error(`[spector] Unknown command or option: ${args.join(' ')}. Run spector --help for usage.`);
     process.exit(1);
+  }
+
+  if (command === 'update') {
+    let check = false;
+    let json = false;
+    let targetVersion: string | undefined;
+    for (const opt of options) {
+      if (help.includes(opt)) {
+        handleHelpCommand();
+        return;
+      } else if (opt === '--check') {
+        check = true;
+      } else if (opt === '--json') {
+        json = true;
+      } else if (!opt.startsWith('-') && !targetVersion) {
+        targetVersion = opt;
+      } else {
+        console.error(`[spector] Unknown command or option: ${args.join(' ')}. Run spector --help for usage.`);
+        process.exit(1);
+      }
+    }
+    try {
+      const result = await handleSpectorUpdate({ check, json, version: targetVersion });
+      if (json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(result.message);
+      }
+      process.exit(0);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
+  }
+
+  if (command === 'init') {
+    let rawHarness: string | undefined;
+    for (let i = 0; i < options.length; i++) {
+      const opt = options[i]!;
+      if (help.includes(opt) && options.length === 1) {
+        handleHelpCommand();
+        return;
+      } else if (opt === '--harness') {
+        const val = options[i + 1];
+        if (!val || val.startsWith('-')) {
+          console.error('[spector] Missing value for --harness. Supported: antigravity, claude, codex, opencode, all.');
+          process.exit(1);
+        }
+        rawHarness = val;
+        i++;
+      } else if (opt.startsWith('--harness=')) {
+        rawHarness = opt.slice('--harness='.length);
+      } else {
+        console.error(`[spector] Unknown command or option: ${args.join(' ')}. Run spector --help for usage.`);
+        process.exit(1);
+      }
+    }
+    let harnesses: SpectorHarness[];
+    try {
+      harnesses = parseSpectorHarnesses(rawHarness);
+    } catch (err) {
+      console.error(`[spector] ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+    handleInitCommand({ harnesses });
+    process.exit(0);
   }
 
   if (command === 'stats') {
@@ -108,11 +175,6 @@ async function main() {
   if (help.includes(command) || helpRequested) {
     handleHelpCommand();
     return;
-  }
-
-  if (command === 'init') {
-    handleInitCommand();
-    process.exit(0);
   }
 
   if (version.includes(command)) {

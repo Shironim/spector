@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { mkdtempSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, symlinkSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -18,6 +18,7 @@ describe('Spector CLI', () => {
       const result = run(args);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('serve');
+      expect(result.stdout).toContain('--workspace');
       expect(result.stderr).not.toContain('spector_started');
     }
     expect(run(['--version']).stdout.trim()).toMatch(/^\d+\.\d+\.\d+$/);
@@ -51,6 +52,23 @@ describe('Spector CLI', () => {
       const result = run(['init'], dir);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('"@dimassetoid/spector", "serve"');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('supports multi-harness init across antigravity, claude, codex, and opencode', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'spector-init-multi-'));
+    try {
+      const result = run(['init', '--harness', 'antigravity,claude,codex,opencode'], dir);
+      expect(result.status).toBe(0);
+      expect(existsSync(join(dir, '.agents/skills/spector-inspect/SKILL.md'))).toBe(true);
+      expect(existsSync(join(dir, '.claude/skills/spector-inspect/SKILL.md'))).toBe(true);
+      expect(existsSync(join(dir, '.codex/skills/spector-inspect/SKILL.md'))).toBe(true);
+      expect(existsSync(join(dir, '.opencode/skills/spector-inspect/SKILL.md'))).toBe(true);
+      expect(existsSync(join(dir, 'opencode/skills/spector-inspect/SKILL.md'))).toBe(false);
+      expect(result.stdout).toContain('Antigravity Global MCP Notice');
+
+      const bad = run(['init', '--harness', 'cursor'], dir);
+      expect(bad.status).toBe(1);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
