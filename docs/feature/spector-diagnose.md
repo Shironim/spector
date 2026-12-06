@@ -16,7 +16,7 @@ Source: [src/tools/diagnose.ts](../../src/tools/diagnose.ts), [src/analyzers/lay
 | :--- | :--- | :--- | :--- |
 | `selector` | `string` | — | Optional CSS selector for CDP `CSS.getMatchedStylesForNode` cascade analysis (and responsive `targetLayout` when `breakpoints` is set). |
 | `rootSelector` | `string` | — | Optional root CSS selector to scope scanning (e.g. `"main"`, `"#checkout-modal"`) instead of scanning all of `body`. Throws `ELEMENT_NOT_READY` if not found. |
-| `maxElements` | `number` | `1200` | Optional cap (`1..2500`) on visible elements visited during layout and accessibility forensics. |
+| `maxElements` | `number` | `1200` | Optional cap (`1..2500`) on visible elements visited during layout, accessibility, and token forensics. |
 | `breakpoints` | `("mobile" \| "tablet" \| "desktop")[]` | — | Optional viewport presets to audit for overflow and mobile touch targets (`mobile=375x812`, `tablet=768x1024`, `desktop=1440x900`). Restores original viewport afterward. |
 | `consoleLevel` | `"error" \| "warn" \| "all"` | `"error"` | Console severity filter. |
 | `clearLogs` | `boolean` | `false` | Clears returned console and failed-network logs from buffer after analysis and budget checks succeed. Defaults to `false` so repeated calls preserve evidence. |
@@ -54,7 +54,7 @@ Shares the same dialog prioritization, row sampling, and `maxElements` coverage 
 - **Missing Accessible Names & Headings (`missingNames`, `headingIssues`):** Flags unlabeled interactive controls/images and `multiple-h1` / `skipped-level` headings (excluding `aria-hidden="true"` subtrees).
 
 ### 3.3 Design Token Audit (`designTokens`, `includeTokens: true`)
-Samples up to `300` visible elements (`MAX_TOKEN_SCAN_ELEMENTS` or `maxElements` when explicitly overridden) and up to `50` `:root`/`html` CSS custom properties (`MAX_CSS_VARIABLES`) to report frequency-sorted font families, sizes, weights, colors, radii, spacing, and `slopSignals`.
+Samples up to `maxElements` visible elements (`1200` default via `spector_diagnose`, or `300` `MAX_TOKEN_SCAN_ELEMENTS` when calling `runTokenAudit` directly) and up to `50` `:root`/`html` CSS custom properties (`MAX_CSS_VARIABLES`) to report frequency-sorted font families, sizes, weights, colors, radii, spacing, and `slopSignals`.
 
 ### 3.4 CSS Cascade Explainer (`cssCascade`)
 When `selector` is provided and `includeCascade !== false`, queries CDP `CSS.getMatchedStylesForNode` and `CSS.getComputedStyleForNode`:

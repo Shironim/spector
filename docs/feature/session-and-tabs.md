@@ -12,14 +12,17 @@ Connects Spector to a local Google Chrome instance over Chrome DevTools Protocol
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `cdpUrl` | `string` | `"http://localhost:9222"` | Chrome remote debugging endpoint (`http://`, `https://`, `ws://`, or `wss://`). **Loopback-only** (`localhost`, `127.0.0.1`, `::1`, or `[::1]`). |
+| `cdpUrl` | `string` | `"http://localhost:9222"` | Chrome remote debugging endpoint (`http://`, `https://`, `ws://`, `wss://`, **loopback-only**), `"auto"` (allocates an ephemeral localhost CDP port + isolated profile per window), or `"shared"` (attaches to 1 shared Chromium daemon on `SPECTOR_SHARED_CDP_URL`, default `http://127.0.0.1:9229`, with an isolated `BrowserContext` per window). Setting `SPECTOR_SHARED_CHROME=1` routes `"auto"` and eager startup attach to shared mode. |
 | `autoSelectActiveTab` | `boolean` | `true` | On first connection, selects the last tab in browser context order (not OS window focus). Reattaching preserves the already-selected target. |
-| `autoLaunch` | `boolean` | `true` | Launches a dedicated Chrome dev profile using the port from `cdpUrl` if Chrome is not already running (skipped for `ws://`/`wss://` endpoints). |
+| `autoLaunch` | `boolean` | `true` | Launches Chrome using a dedicated dev profile (`--user-data-dir`) if Chrome is not already running (skipped for `ws://`/`wss://` endpoints; uses atomic `~/.spector/shared-chrome.lock` in `"shared"` mode). |
+| `headless` | `boolean` | *auto* | Forces Chrome `--headless=new` (`true`) or GUI (`false`). On Linux, automatically defaults to headless when both `DISPLAY` and `WAYLAND_DISPLAY` are unset. |
+| `sessionKey` | `string` | — | Optional identifier deriving an isolated SHA-256 Chrome `--user-data-dir` profile (or context key metadata in `"shared"` mode) for parallel multi-project sessions. |
 
 ### Behavior & Invariants
+- **Multi-Window & Shared-Chrome Isolation:** `"auto"` isolates parallel windows via ephemeral loopback ports + `sessionKey` profile dirs; `"shared"` (`SPECTOR_SHARED_CHROME=1`) multiplexes windows over 1 Chromium daemon with `browser.newContext()` per session.
 - **Launch Failure:** An unavailable Chrome executable returns structured `CHROME_CDP_UNAVAILABLE` guidance; it does not terminate the MCP server. Successful process spawn is followed by CDP readiness polling before reconnecting.
-- **On-Demand Auto-Attach:** Other browser tools call `manager.ensurePage()`, which can attach or auto-launch Chrome automatically. Explicit `spector_attach` is primarily needed for a custom `cdpUrl` or `autoLaunch: false`.
-- **Clean Disconnect:** On MCP shutdown (stdin EOF, SIGINT, SIGTERM), Spector removes telemetry listeners and disconnects CDP **without closing your physical Chrome process**.
+- **On-Demand Auto-Attach:** Other browser tools call `manager.ensurePage()`, which can attach or auto-launch Chrome automatically. Explicit `spector_attach` is primarily needed for a custom `cdpUrl`, `"auto"`, `"shared"`, `headless`, or `autoLaunch: false`.
+- **Clean Disconnect:** On MCP shutdown (stdin EOF, SIGINT, SIGTERM), Spector removes telemetry listeners, closes any `ownedIsolatedContext` created in `"shared"` mode, and disconnects CDP **without closing your physical or shared Chrome process**.
 
 ---
 

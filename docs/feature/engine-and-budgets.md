@@ -37,7 +37,7 @@ Every read/capture operation records metadata with a session-local `targetId`, `
 | **Browser Picker Payload** | `512 KiB` / `10` pins (`MAX_PIN_QUEUE`) | Validated by Zod before collection (`INVALID_TOOL_INPUT` / `RESOURCE_LIMIT_EXCEEDED`). |
 | **DOM Tree** | `1000` nodes / `64,000` chars / depth `8` | Truncated with explicit coverage header. |
 | **Diagnose Scan & Issues** | `1200` default elements (`2500` max) / `15` issues per category / `150` subtree elements | Reported with `coverage` limit indicators (`elementLimitReached`, `categoriesAtLimit`). |
-| **Token Audit / CSS Variables** | `300` examined candidates / `50` `:root` variables | Hidden subtrees pruned; examined and sampled counts reported separately in `coverage`. |
+| **Token Audit / CSS Variables** | `maxElements` (`1200` MCP default; `300` analyzer fallback) / `50` `:root` variables | Hidden subtrees pruned; examined and sampled counts reported separately in `coverage`. |
 | **Console / Network Buffer** | `100` logs max / `8000` UTF-16 chars per message | Truncated messages marked with `textTruncated` & `originalTextLength`. |
 
 ---

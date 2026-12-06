@@ -38,16 +38,20 @@ irm https://raw.githubusercontent.com/Shironim/spector/master/install.ps1 | iex
 npm i -g @dimassetoid/spector
 ```
 
-Verify installation and install the `spector-inspect` skill into `.agents/skills/` in your project:
+Verify installation and install the `spector-inspect` skill (defaults to `.agents/skills/spector-inspect/SKILL.md`, accessible across harnesses; pass `--harness antigravity|claude|codex|opencode|all` to target specific harnesses):
 
 ```sh
 spector --version
 spector init
+# or target specific harnesses:
+spector init --harness antigravity,claude,codex,opencode
 ```
 
-### 2. Configure Your MCP Client
+### 2. Configure Your MCP Client (4 Supported Harnesses)
 
-Add Spector to your MCP client configuration (Antigravity, Cursor, Claude Desktop, or OpenCode) using the standalone binary:
+Only **Antigravity**, **Claude Code**, **Codex**, and **OpenCode** are supported.
+
+**Antigravity** (`~/.gemini/antigravity/mcp_config.json` or `~/.gemini/antigravity-cli/mcp_config.json`) & **Claude Code** (`.mcp.json`):
 
 ```json
 {
@@ -60,26 +64,36 @@ Add Spector to your MCP client configuration (Antigravity, Cursor, Claude Deskto
 }
 ```
 
-If you use the npm package without a global install (also printed by `spector init`), use `npx`:
+**Codex** (`.codex/config.toml`):
+
+```toml
+[mcp_servers.spector]
+command = "spector"
+args = ["serve"]
+```
+
+**OpenCode** (`opencode.json`):
 
 ```json
 {
-  "mcpServers": {
+  "mcp": {
     "spector": {
-      "command": "npx",
-      "args": ["-y", "@dimassetoid/spector", "serve"]
+      "type": "local",
+      "command": ["spector", "serve"]
     }
   }
 }
 ```
 
-Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). Start Chrome with `--remote-debugging-port=9222` or let `spector_attach` auto-launch a dedicated per-user dev profile.
+If you use the npm package without a global install (also printed by `spector init`), replace `"spector"` with `"npx"` and `["-y", "@dimassetoid/spector", "serve"]`.
+
+Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). Start Chrome with `--remote-debugging-port=9222`, pass `cdpUrl: "auto"` (isolated per-window ephemeral port/profile) or `cdpUrl: "shared"` / `SPECTOR_SHARED_CHROME=1` (1 shared Chromium daemon with an isolated `BrowserContext` per window), and manage updates/telemetry via `spector stats` and `spector update`.
 
 ---
 
 ## Core Capabilities
 
-- **Session-Preserving Chrome Attach (`spector_attach`, `spector_tabs`):** Connects to local Chrome (`localhost`, `127.0.0.1`, `::1`), keeping cookies, auth sessions, and `.test`/Docker dev domains intact without closing Chrome on disconnect. Navigates local dev or same-origin routes with automatic per-tab log clearing (`clearLogsOnNavigate: true`).
+- **Session-Preserving Chrome Attach (`spector_attach`, `spector_tabs`):** Connects to local Chrome (`localhost`, `127.0.0.1`, `::1`), supports `cdpUrl: "auto"` (isolated per-window ephemeral port/profile) and `cdpUrl: "shared"` / `SPECTOR_SHARED_CHROME=1` (`1` shared Chromium process with an isolated `BrowserContext` per window), optional `sessionKey` and `headless` (`--headless=new`), and keeps cookies/auth sessions intact without killing physical/shared Chrome on disconnect. Navigates local dev or same-origin routes with automatic per-tab log clearing (`clearLogsOnNavigate: true`).
 - **Point → Annotate → Send Overlay (`Alt + P` & `spector_picker`):**
   - Click an element or drag a region automatically, and step up/down the DOM tree with `↑`/`↓` (or `Shift + Scroll`).
   - Add notes, queue up to `10` pins (`+ Pin`), compare Target A vs Reference B across tabs, or snapshot selectors programmatically (`action: "snapshot"`).
@@ -98,7 +112,7 @@ Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). St
 
 | Tool | Purpose |
 | :--- | :--- |
-| `spector_attach` | Connects to a local Chrome CDP endpoint (auto-launches if enabled). |
+| `spector_attach` | Connects to local Chrome CDP (`cdpUrl`: endpoint URL, `"auto"`, or `"shared"` / `SPECTOR_SHARED_CHROME=1`; supports `headless` and `sessionKey`). |
 | `spector_tabs` | Lists open tabs (`"list"`), switches active tab (`"select"`), reloads (`"reload"`), or navigates local dev / same-origin routes (`"navigate"`). |
 | `spector_picker` | Retrieves `Alt + P` Blueprints + auto-forensics (`"get"`), opens the overlay (`"pick"`), snapshots a selector (`"snapshot"`), verifies Before vs After diffs (`"verify"`), or clears the queue (`"clear"`). |
 | `spector_diagnose` | Runs grouped layout/scroll/clipping forensics, WCAG 2.2 contrast & tiered touch targets, `sourceFile` mapping, optional design tokens (`includeTokens`), CDP CSS cascade, `colorSchemes` contrast matrix, session `delta`, and scoped runtime logs. |
