@@ -1,7 +1,7 @@
 {
   "name": "@dimassetoid/spector",
   "version": "1.2.0",
-  "description": "Perceptual Design, Motion & CSS Forensics Compiler MCP Server for Live Physical Chrome",
+  "description": "Visual Annotation & CSS/UI Forensics MCP Server for Live Google Chrome (CDP)",
   "type": "module",
   "main": "dist/index.js",
   "publishConfig": {

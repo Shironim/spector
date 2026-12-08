@@ -4,26 +4,23 @@ import { SPECTOR_VERSION } from '../constants.js';
 
 export const SPECTOR_SKILL_CONTENT = `---
 name: spector-inspect
-description: Live browser sharing, physical Chrome CDP attachment, Alt+P Design Blueprint extraction (typography, subtree summary, :hover/:focus-visible deltas, auto-forensics), multi-pin A/B comparison, Before/After verification, compact layout/a11y/cascade forensics with Vue/React sourceFile mapping, and multi-breakpoint screenshots using Spector.
+description: Use when inspecting a live local Chrome UI via Spector MCP — retrieving Alt+P pinned Design Blueprints, diagnosing layout/a11y/CSS cascade issues, capturing breakpoint/theme screenshots, or verifying Before/After UI diffs. Do not use for multi-step E2E automation or scripted browser workflows.
 ---
 
 # Skill: Spector Browser Inspector (\`spector-inspect\`)
 
-> Use this skill when working with the developer's live Google Chrome session via **Spector** — a **6-tool Human-to-AI Visual Annotation & UI Forensics MCP Server** over Chrome DevTools Protocol (CDP). Works across Vue, Nuxt, React, Next.js, Svelte, and plain HTML.
+> Use this skill when working with the developer's live Google Chrome session via **Spector** — a **6-tool Visual Annotation & CSS/UI Forensics MCP Server** over Chrome DevTools Protocol (CDP). Works across Vue, Nuxt, React, Next.js, Svelte, and plain HTML.
 
 ---
 
 ## 1. Core Operating Principles
 
 1. **Physical Chrome Reality (CDP First):**
-   - Spector attaches via CDP to local Chrome (\`http://localhost:9222\`, \`cdpUrl: "auto"\` for isolated ephemeral per-window port/profile, or \`cdpUrl: "shared"\` / \`SPECTOR_SHARED_CHROME=1\` for 1 shared Chromium daemon with an isolated \`BrowserContext\` per window). Accepts optional \`sessionKey\` and \`headless\`.
-   - Cookies, auth sessions, and local domains (\`localhost:port\`, \`.test\`, Docker) are preserved; disconnecting closes only an owned isolated \`BrowserContext\` and never kills shared/physical Chrome.
-   - Multi-step interactive flows and E2E scripts stay separate; use \`spector_tabs({ action: "select", latest: true })\` when attaching to an externally opened tab.
+   - Attach via CDP to local Chrome (\`http://localhost:9222\`, \`cdpUrl: "auto"\`, or \`cdpUrl: "shared"\` / \`SPECTOR_SHARED_CHROME=1\`). Cookies, auth sessions, and local domains (\`localhost:port\`, \`.test\`, Docker) are preserved; disconnecting closes only an owned isolated \`BrowserContext\` and never kills shared/physical Chrome.
 2. **Point-and-Prompt Fast Path:**
    - Whenever the user refers to *"the element I clicked"*, *"compare this with that"*, or pinned items via \`Alt + P\`, **always call \`spector_picker({ action: "get" })\` first**.
 3. **Structured Forensics & Compact Context:**
-   - \`spector_diagnose\` defaults to \`detail: "compact"\` (grouping repetitive findings by selector pattern) and \`clearLogs: false\` (preserving buffered runtime logs across calls).
-   - Use \`sourceFile\` (dev-mode Vue 3/Nuxt, React 17/18 \`_debugSource\`, React 19 \`_debugStack\`) and \`delta\` (session before/after diff) to jump straight to source files and verify fixes.
+   - Use \`sourceFile\` (dev-mode Vue 3/Nuxt, React 17/18 \`_debugSource\`, React 19 \`_debugStack\`) and session \`delta\` (before/after diff) to jump straight to source files and verify fixes.
 
 ---
 
@@ -31,12 +28,18 @@ description: Live browser sharing, physical Chrome CDP attachment, Alt+P Design 
 
 | Tool | Role |
 | :--- | :--- |
-| \`spector_attach\` | Connects to local Chrome CDP (\`cdpUrl\`: URL, \`"auto"\`, or \`"shared"\` / \`SPECTOR_SHARED_CHROME=1\`; \`autoSelectActiveTab\`, \`autoLaunch\`, \`headless\`, \`sessionKey\`). |
-| \`spector_tabs\` | Lists open tabs (\`"list"\`), switches active tab (\`"select"\`), reloads (\`"reload"\`), or navigates local dev / same-origin routes (\`"navigate"\`, \`clearLogsOnNavigate: true\` default). |
-| \`spector_picker\` | Retrieves \`Alt+P\` Design Blueprints + auto-forensics (\`"get"\`), opens overlay (\`"pick"\`), snapshots a selector (\`"snapshot"\`), verifies Before vs After diffs (\`"verify"\`), or clears the pin queue (\`"clear"\`). |
-| \`spector_diagnose\` | Runs grouped (\`detail: "compact"\`) layout/scroll/clipping forensics (\`internalHorizontalScroll\`, \`clippedInViewport\`), WCAG 2.2 contrast & mobile touch targets (\`error <24px\`, \`advisory 24-43px\`), DOM→\`sourceFile\` mapping, optional \`rootSelector\` / \`maxElements\` / \`includeTokens\` / \`reducedMotion\`, CDP CSS cascade (\`selector\`), \`colorSchemes\`, session \`delta\`, and scoped logs (\`runtimeScope\`). |
-| \`spector_capture_screenshot\` | Captures element, viewport, full-page, \`mobile\`/\`tablet\`/\`desktop\` breakpoints, and batch \`colorSchemes: ["light", "dark"]\` PNGs with optional \`hideDevtoolsOverlays\` / \`hideSelectors\` / \`reducedMotion\` and automatic viewport & media restoration. |
-| \`spector_interact\` | Triggers lightweight UI states (\`click\` including same-tab navigation, \`hover\`, \`scrollTo\`) with CSS or Playwright locators (\`text=\`, \`role=\`) during visual audits. |
+| \`spector_attach\` | Connects to local Chrome over CDP (existing port, isolated \`"auto"\`, or \`"shared"\` daemon). |
+| \`spector_tabs\` | Lists, selects, reloads, or navigates local dev / same-origin tabs. |
+| \`spector_picker\` | Retrieves \`Alt+P\` Design Blueprints, opens the overlay, snapshots a selector, verifies Before/After diffs, or clears pins. |
+| \`spector_diagnose\` | Runs layout/clipping, WCAG 2.2 contrast & touch-target, CDP CSS cascade, DOM→\`sourceFile\`, design-token, and runtime error forensics. |
+| \`spector_capture_screenshot\` | Captures element, viewport, full-page, multi-breakpoint, and multi-theme PNGs with automatic viewport/media restoration. |
+| \`spector_interact\` | Triggers lightweight UI states (\`click\`, \`hover\`, \`scrollTo\`) during visual audits. |
+
+### High-Signal Traps
+
+- **\`selector\` vs \`rootSelector\` (\`spector_diagnose\`):** \`selector\` targets \`cssCascade\` and \`targetLayout\` for one element; \`rootSelector\` scopes the layout/a11y DOM scan to a subtree (e.g., an open modal or \`main\`).
+- **\`colorSchemes\` vs class-only \`.dark\`:** \`colorSchemes\` emulates CSS \`prefers-color-scheme\` media queries and does **not** toggle class-based \`.dark\` theme switches; click the app's theme toggle via \`spector_interact\` if needed.
+- **\`TARGET_CHANGED\` recovery:** If the attached tab navigates across origins or closes, re-select the active tab with \`spector_tabs({ action: "select", latest: true })\` (or \`"list"\`) before retrying.
 
 ---
 

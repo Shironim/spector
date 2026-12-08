@@ -106,7 +106,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
     'spector_diagnose',
     {
       title: 'Layout, CSS Cascade & Runtime Forensics',
-      description: '[UI FORENSICS & CSS CASCADE] Diagnoses horizontal overflow culprits, scrollable table overflow, viewport-clipped CTAs, sticky/content clipping traps, z-index stacking traps, inactive CSS hints, broken images/fonts, WCAG 2.2 contrast & tiered mobile touch targets, DOM-to-source mapping, optional design-token distribution, CDP CSS cascade overrides, multi-breakpoint audits, before/after delta, and runtime errors.',
+      description: '[UI FORENSICS & CSS CASCADE] Audits layout overflow/clipping, WCAG 2.2 contrast and touch targets, CDP CSS cascade, DOM-to-source mapping, design tokens, multi-breakpoint/theme deltas, and runtime console/network errors.',
       inputSchema: diagnoseSchema,
       annotations: {
         readOnlyHint: true,

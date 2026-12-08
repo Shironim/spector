@@ -278,8 +278,12 @@ export async function handleSpectorUpdate(
   const runCmd =
     deps.runCommandFn ??
     ((bin: string, args: string[]) => {
-      const res = spawnSync(bin, args, { encoding: 'utf8' });
-      return { status: res.status ?? 1, stdout: res.stdout, stderr: res.stderr };
+      const res = spawnSync(bin, args, { encoding: 'utf8', timeout: 120_000 });
+      return {
+        status: res.status ?? 1,
+        stdout: res.stdout,
+        stderr: res.stderr || res.error?.message,
+      };
     });
 
   const proc = runCmd(pmBin, pmArgs);

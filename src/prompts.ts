@@ -32,7 +32,7 @@ export function registerSpectorPrompts(server: McpServer): void {
               text: [
                 'Inspect the developer-pinned UI element(s):',
                 `1. Call \`spector_picker\` with \`{ action: "get", includeHoverState: ${hoverBool} }\` to retrieve the Design Blueprint, CSS overrides, auto-forensics, and pin selector/sourceFile.`,
-                '2. Call \`spector_diagnose\` scoped to the returned selector (or open modal/container) with `{ selector: "<pinned-selector>", runtimeScope: "current-document" }` to verify contrast, touch targets, cascade rules, and runtime console/network health.',
+                '2. Call `spector_diagnose` with `{ selector: "<pinned-selector>", runtimeScope: "current-document" }` to inspect `cssCascade` and `targetLayout` for the pinned element (and pass `rootSelector: "<modal-or-container-selector>"` if scoping the layout/a11y scan to an open modal or container) alongside runtime console/network health.',
                 '3. Summarize root causes anchored to returned `sourceFile` and CSS properties before proposing edits.',
               ].join('\n'),
             },
