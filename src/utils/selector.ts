@@ -1,9 +1,15 @@
 const PSEUDO_CLASS_NAMES =
-  'active|checked|disabled|empty|enabled|first-child|first-of-type|focus|focus-visible|focus-within|hover|last-child|last-of-type|not|nth-child|nth-last-child|nth-last-of-type|nth-of-type|only-child|root|target|visited';
+  'active|any-link|autofill|checked|default|disabled|empty|enabled|first-child|first-of-type|focus|focus-visible|focus-within|fullscreen|has|hover|indeterminate|invalid|is|last-child|last-of-type|link|local-link|modal|not|nth-child|nth-last-child|nth-last-of-type|nth-of-type|only-child|only-of-type|optional|paused|picture-in-picture|placeholder-shown|playing|read-only|read-write|required|root|scope|target|user-invalid|user-valid|valid|visited|where';
 
 const PSEUDO_RE = new RegExp(`^(?:${PSEUDO_CLASS_NAMES})(?:\\(|$)`);
 
 const PLAYWRIGHT_ENGINE_PREFIX_RE = /^(?:text|role|xpath|css|id|data-testid|data-test|data-cy)\s*=/i;
+
+const BRACKET_TOKEN = String.raw`\[(?:[^\]"'\\]|\\.|"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*')*\]`;
+const SELECTOR_TOKEN = new RegExp(
+  String.raw`\\.|\.([a-zA-Z0-9_\-:/%]+(?:\.\d+)?)(?:(${BRACKET_TOKEN})([a-zA-Z0-9_\-:/%]*))?|${BRACKET_TOKEN}`,
+  'g',
+);
 
 export function isPlaywrightSelectorEngine(selector: string): boolean {
   const trimmed = selector.trim();
@@ -18,10 +24,25 @@ export function isPlaywrightSelectorEngine(selector: string): boolean {
 export function escapeTailwindSelector(selector: string): string {
   if (!selector || isPlaywrightSelectorEngine(selector)) return selector;
   return selector.replace(
-    /\.([a-zA-Z0-9_\-:/%]+(?:\.\d+)?(?:\[[^\]]+\][a-zA-Z0-9_\-:/%]*)?)/g,
-    (_match, className) => {
+    SELECTOR_TOKEN,
+    (match, head: string | undefined, bracket = '', suffix = '') => {
+      if (!head) return match;
+      const attribute = bracket.slice(1, -1);
+      const cssAttribute = bracket && /^\s*[-\w]+\s*(?:$|[~|^$*]?=)/.test(attribute);
+      // Bare bracket values after a utility prefix are Tailwind shorthand.
+      if (cssAttribute && (!head.endsWith('-') || attribute.includes('='))) {
+        return escapeTailwindSelector('.' + head) + bracket + suffix;
+      }
+      const className = head + bracket + suffix;
       const escapedClass = className.replace(/(?<!\\)([:/\[\]#%.])/g, (char: string, _token: string, offset: number) => {
-        if (char === ':' && PSEUDO_RE.test(className.slice(offset + 1))) {
+        if (
+          char === ':' &&
+          (
+            className[offset + 1] === ':' ||
+            (offset > 0 && className[offset - 1] === ':') ||
+            PSEUDO_RE.test(className.slice(offset + 1))
+          )
+        ) {
           return char;
         }
         return `\\${char}`;

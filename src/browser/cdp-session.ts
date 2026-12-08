@@ -14,7 +14,7 @@ import { type BreakpointPreset, TIMEOUTS } from '../constants.js';
 import { TelemetryStore } from './telemetry-store.js';
 import { PinStore } from './pin-store.js';
 import { DiagnoseBaselineStore } from './diagnose-baseline.js';
-import { extractCdpPort, launchChromeForCdp, resolveIsolatedCdpUrl, validateCdpEndpoint } from './chrome-launcher.js';
+import { extractCdpPort, launchChromeForCdp, resolveIsolatedCdpUrl, resolveSharedCdpUrl, validateCdpEndpoint } from './chrome-launcher.js';
 import { HOTKEY_BINDING_SCRIPT, OVERLAY_ENGINE_SCRIPT } from './overlay-script.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
@@ -29,6 +29,8 @@ import { BLUEPRINT_LIMITS, IN_BROWSER_BLUEPRINT_EXTRACTOR_FN } from '../analyzer
 import { collectPinForensics, computePinVerificationDiff } from '../analyzers/pin-forensics.js';
 
 export { validateCdpEndpoint, extractCdpPort } from './chrome-launcher.js';
+
+const DEFAULT_CDP_URL = 'http://localhost:9222';
 
 interface PageTabEntry {
   page: Page;
@@ -160,16 +162,20 @@ export class CdpSessionManager {
   private browser: Browser | null = null;
   private context: BrowserContext | null = null;
   private ownedIsolatedContext = false;
+  private requestedSharedMode = false;
+  private lastAttachMode: 'auto' | 'shared' | 'explicit' = 'explicit';
+  private lastSessionKey: string | undefined;
   private page: Page | null = null;
-  private cdpUrl = 'http://localhost:9222';
+  private cdpUrl = DEFAULT_CDP_URL;
 
   public readonly telemetry = new TelemetryStore();
   public readonly pins = new PinStore();
   public readonly diagnoseBaselines = new DiagnoseBaselineStore();
 
-  private requestStartTimes = new Map<Request, number>();
+  private requestStartTimes = new WeakMap<Request, number>();
   private attachedPages = new WeakSet<Page>();
   private watchedPages = new WeakSet<Page>();
+  private closeListenersRegistered = new WeakSet<Page>();
   private pageListeners = new Map<Page, Array<{ event: string; listener: (...args: any[]) => void }>>();
   private contextPageListener: ((page: Page) => void) | null = null;
   private pendingPageSetups = new Set<Promise<void>>();
@@ -187,10 +193,15 @@ export class CdpSessionManager {
     (page, url, navigated) => this.assertTarget(page, url, navigated),
     page => this.pageUrl(page)
   );
-  private readonly evidence = new PickerEvidence(this.documents, this.pins,
+  private readonly evidence = new PickerEvidence(
+    this.documents,
+    this.pins,
     (page, options) => this.renderer.captureScreenshotBuffer(page, options),
-    (page, url, changed) => this.assertTarget(page, url, changed), page => this.targetId(page),
-    limit => this.operations.remainingTime(limit));
+    (page, url, changed) => this.assertTarget(page, url, changed),
+    page => this.targetId(page),
+    limit => this.operations.remainingTime(limit),
+    page => this.pageUrl(page)
+  );
 
   public remainingTime(localLimit: number): number {
     return this.operations.remainingTime(localLimit);
@@ -304,31 +315,79 @@ export class CdpSessionManager {
   }
 
   public async attach(
-    cdpUrl: string = 'http://localhost:9222',
+    cdpUrl: string = DEFAULT_CDP_URL,
     autoSelectActiveTab: boolean = true,
     autoLaunch: boolean = true,
     headless?: boolean,
     sessionKey?: string
   ): Promise<ActiveTabInfo & { cdpUrl?: string; isolatedContext?: boolean }> {
-    const isolated = await resolveIsolatedCdpUrl(cdpUrl, sessionKey);
-    const { next, updatedTail } = serializeQueue(this.attachQueue, () =>
-      this.attachInternal(
+    const { next, updatedTail } = serializeQueue(this.attachQueue, async () => {
+      const normalized = cdpUrl.trim().toLowerCase();
+      const trimmedKey = sessionKey?.trim() || undefined;
+      const attachMode: 'auto' | 'shared' | 'explicit' =
+        normalized === 'shared' || (normalized === 'auto' && process.env.SPECTOR_SHARED_CHROME === '1')
+          ? 'shared'
+          : normalized === 'auto'
+            ? 'auto'
+            : 'explicit';
+
+      const canReuseAutoUrl =
+        attachMode === 'auto' &&
+        !this.ownedIsolatedContext &&
+        this.lastAttachMode === 'auto' &&
+        this.lastSessionKey === trimmedKey &&
+        this.cdpUrl !== DEFAULT_CDP_URL;
+
+      if (canReuseAutoUrl) {
+        const reusedUrl = this.cdpUrl;
+        const reusedProfileKey = trimmedKey ?? `port_${extractCdpPort(reusedUrl)}`;
+        try {
+          const info = await this.attachInternal(
+            reusedUrl,
+            autoSelectActiveTab,
+            autoLaunch,
+            headless,
+            reusedProfileKey,
+            false,
+            undefined,
+            attachMode,
+            trimmedKey
+          );
+          return {
+            ...info,
+            cdpUrl: reusedUrl,
+          };
+        } catch (reuseError) {
+          if (this.browser?.isConnected()) {
+            throw reuseError;
+          }
+          logger.debug('cdp_auto_reconnect_fallback', {
+            previousUrl: reusedUrl,
+            error: reuseError instanceof Error ? reuseError.message : String(reuseError)
+          });
+        }
+      }
+
+      const isolated = await resolveIsolatedCdpUrl(cdpUrl, sessionKey);
+      const info = await this.attachInternal(
         isolated.cdpUrl,
         autoSelectActiveTab,
         autoLaunch,
         headless,
         isolated.profileKey,
         isolated.isolatedContext,
-        isolated.contextKey
-      )
-    );
+        isolated.contextKey,
+        attachMode,
+        trimmedKey
+      );
+      return {
+        ...info,
+        cdpUrl: isolated.cdpUrl,
+        ...(isolated.isolatedContext ? { isolatedContext: true } : {}),
+      };
+    });
     this.attachQueue = updatedTail;
-    const info = await next;
-    return {
-      ...info,
-      cdpUrl: isolated.cdpUrl,
-      ...(isolated.isolatedContext ? { isolatedContext: true } : {}),
-    };
+    return await next;
   }
 
   private async connectOrLaunchBrowser(
@@ -355,10 +414,15 @@ export class CdpSessionManager {
     headless?: boolean,
     profileKey?: string,
     isolatedContext = false,
-    contextKey?: string
+    contextKey?: string,
+    attachMode: 'auto' | 'shared' | 'explicit' = 'explicit',
+    sessionKey?: string
   ): Promise<ActiveTabInfo> {
     if (this.browser?.isConnected() && this.cdpUrl === targetUrl && this.context && this.ownedIsolatedContext === isolatedContext) {
       if (!this.page || this.page.isClosed()) throw new SpectorError('TARGET_CHANGED', 'Select a tab explicitly after target loss.');
+      this.requestedSharedMode = attachMode === 'shared';
+      this.lastAttachMode = attachMode;
+      this.lastSessionKey = sessionKey;
       const pages = this.context.pages().filter(p => !p.isClosed());
       for (const p of pages) {
         await this.setupPageListeners(p);
@@ -395,6 +459,9 @@ export class CdpSessionManager {
       this.browser = browser;
       this.context = context;
       this.cdpUrl = targetUrl;
+      this.requestedSharedMode = attachMode === 'shared';
+      this.lastAttachMode = attachMode;
+      this.lastSessionKey = sessionKey;
 
       this.contextPageListener = (newPage: Page) => {
         const wireUpNewPage = () => {
@@ -442,9 +509,24 @@ export class CdpSessionManager {
   }
 
   private resolveDefaultAttachTarget(): string {
-    return process.env.SPECTOR_SHARED_CHROME === '1' && this.cdpUrl === 'http://localhost:9222'
-      ? 'shared'
-      : this.cdpUrl;
+    if (this.requestedSharedMode) {
+      return 'shared';
+    }
+    if (process.env.SPECTOR_SHARED_CHROME === '1') {
+      let sharedUrl: string | undefined;
+      try {
+        sharedUrl = resolveSharedCdpUrl();
+      } catch {
+        // Ignore invalid override here; attach('shared') will validate if selected.
+      }
+      if (this.cdpUrl === DEFAULT_CDP_URL || (sharedUrl !== undefined && this.cdpUrl === sharedUrl)) {
+        return 'shared';
+      }
+    }
+    if (this.lastAttachMode === 'auto') {
+      return 'auto';
+    }
+    return this.cdpUrl;
   }
 
   public async ensurePage(): Promise<Page> {
@@ -463,7 +545,7 @@ export class CdpSessionManager {
       throw new SpectorError('TARGET_CHANGED', 'Selected target is closed or unavailable. Select a tab explicitly.');
     }
 
-    await this.attach(this.resolveDefaultAttachTarget(), true);
+    await this.attach(this.resolveDefaultAttachTarget(), true, true, undefined, this.lastSessionKey);
     if (!this.page) {
       throw new SpectorError('BROWSER_CONTEXT_UNAVAILABLE', 'No active page available. Please call spector_attach first.');
     }
@@ -472,7 +554,7 @@ export class CdpSessionManager {
 
   private async ensureContext(): Promise<BrowserContext> {
     if (!this.browser || !this.browser.isConnected() || !this.context) {
-      await this.attach(this.resolveDefaultAttachTarget(), true);
+      await this.attach(this.resolveDefaultAttachTarget(), true, true, undefined, this.lastSessionKey);
     }
     if (!this.context) {
       throw new SpectorError('BROWSER_CONTEXT_UNAVAILABLE', 'No active browser context available. Call spector_attach first.');
@@ -487,8 +569,18 @@ export class CdpSessionManager {
     this.pageListeners.set(page, listeners);
   }
 
+  private registerCloseCleanup(page: Page): void {
+    if (this.closeListenersRegistered.has(page)) return;
+    this.closeListenersRegistered.add(page);
+    this.listenPage(page, 'close', () => {
+      for (const { event, listener } of this.pageListeners.get(page) ?? []) page.off(event as any, listener as any);
+      this.pageListeners.delete(page);
+    });
+  }
+
   public setupPageListeners(page: Page): Promise<void> {
     if (page.isClosed()) return Promise.resolve();
+    this.registerCloseCleanup(page);
     try {
       const currentUrl = page.url();
       if (currentUrl.startsWith('chrome://') || currentUrl.startsWith('chrome-extension://')) {
@@ -516,10 +608,6 @@ export class CdpSessionManager {
       } catch {
         // Ignore frame inspection errors while page is closing.
       }
-    });
-    this.listenPage(page, 'close', () => {
-      for (const { event, listener } of this.pageListeners.get(page) ?? []) page.off(event as any, listener as any);
-      this.pageListeners.delete(page);
     });
 
     const hotkeySetup = this.setupHotkeyPicker(page)
@@ -683,18 +771,26 @@ export class CdpSessionManager {
       const context = await this.ensureContext();
       const newPage = await context.newPage();
       this.page = newPage;
-      await this.setupPageListeners(newPage);
-      await this.operations.run(
-        newPage,
-        async () => {
-          await newPage.goto(resolvedUrl, { waitUntil, timeout });
-        },
-        { allowNavigation: true, timeoutMs: timeout }
-      );
-      await newPage.bringToFront();
-      await this.setupPageListeners(newPage);
-      const info = await this.resolvePageInfo(newPage);
-      return { title: info.title, url: info.url, viewport: newPage.viewportSize() };
+      try {
+        await this.setupPageListeners(newPage);
+        await this.operations.run(
+          newPage,
+          async () => {
+            await newPage.goto(resolvedUrl, { waitUntil, timeout });
+          },
+          { allowNavigation: true, timeoutMs: timeout }
+        );
+        await newPage.bringToFront();
+        await this.setupPageListeners(newPage);
+        const info = await this.resolvePageInfo(newPage);
+        return { title: info.title, url: info.url, viewport: newPage.viewportSize() };
+      } catch (error) {
+        if (this.page === newPage) {
+          this.page = !currentPage.isClosed() ? currentPage : null;
+        }
+        await newPage.close().catch(() => {});
+        throw error;
+      }
     }
 
     if (clearLogsOnNavigate) {
@@ -809,7 +905,8 @@ export class CdpSessionManager {
           selectionMode: selMode
         });
       },
-      { timeout: timeoutMs, withStyles: includeStyles, pinRole: role, selMode: selectionMode }
+      { timeout: timeoutMs, withStyles: includeStyles, pinRole: role, selMode: selectionMode },
+      { timeoutMs: Math.max(TIMEOUTS.CDP_CONNECT_MS, timeoutMs + 2_000) }
     );
 
     const parsed = parsePickerPayload(rawResult);
@@ -1110,7 +1207,8 @@ export class CdpSessionManager {
     this.page = null;
     this.attachedPages = new WeakSet<Page>();
     this.watchedPages = new WeakSet<Page>();
-    this.requestStartTimes.clear();
+    this.closeListenersRegistered = new WeakSet<Page>();
+    this.requestStartTimes = new WeakMap<Request, number>();
 
     // Close only owned isolated BrowserContext so shared Chrome stays alive for sibling windows.
     if (ownedCtx && context) {

@@ -1,5 +1,6 @@
 import type { Frame, Page } from 'playwright-core';
 import { SpectorError } from '../utils/mcp-response.js';
+import { evaluateInPage } from '../utils/cdp.js';
 import { randomUUID } from 'node:crypto';
 
 export class DocumentRegistry {
@@ -26,7 +27,7 @@ export class DocumentRegistry {
   public async elementId(page: Page, selector: string): Promise<string | null> {
     const candidate = `${this.owner}:element-${++this.elementSequence}`;
     this.id(page);
-    return page.evaluate(({ selector, candidate }) => {
+    return evaluateInPage(page, ({ selector, candidate }) => {
       const element = document.querySelector(selector);
       if (!element) return null;
       const scope = window as typeof window & { __spectorElements?: WeakMap<Element, string> };

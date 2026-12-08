@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import type { Page, Frame, CDPSession } from 'playwright-core';
 import { TIMEOUTS, TOKEN_BUDGETS, VIEWPORT_PRESETS, type BreakpointPreset } from '../constants.js';
 import type { EmulatedMediaOptions } from '../types.js';
 import { escapeTailwindSelector } from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
+import { logger } from '../utils/logger.js';
 import { evaluateInPage, withCdpSession } from '../utils/cdp.js';
 import type { BrowserOperationEngine } from './operation-engine.js';
 
@@ -198,25 +200,29 @@ export class RenderCapture {
 
     return this.operations.run(target, async () => {
       const cdp = await target.context().newCDPSession(target);
-      let operationError: unknown;
+      let hasOperationError = false;
       try {
         await cdp.send('Emulation.setEmulatedMedia', { features });
         return await runner();
       } catch (error) {
-        operationError = error;
+        hasOperationError = true;
         throw error;
       } finally {
         try {
-          try {
-            await cdp.send('Emulation.setEmulatedMedia', { media: '', features: [] });
-          } finally {
-            await cdp.detach();
-          }
+          await cdp.send('Emulation.setEmulatedMedia', { media: '', features: [] });
         } catch (restoreError) {
-          throw new AggregateError(
-            operationError ? [operationError, restoreError] : [restoreError],
-            'Media emulation failed to restore original preferences.'
-          );
+          if (hasOperationError) {
+            logger.warn('emulated_media_restore_failed_after_error', {
+              error: restoreError instanceof Error ? restoreError.message : String(restoreError)
+            });
+          } else {
+            const isClosed = typeof (target as { isClosed?: unknown }).isClosed === 'function' && target.isClosed();
+            if (!isClosed) {
+              throw restoreError;
+            }
+          }
+        } finally {
+          await cdp.detach().catch(() => {});
         }
       }
     });
@@ -232,27 +238,40 @@ export class RenderCapture {
       return await runner();
     }
 
-    const escapedSelectors = cleaned.map(s => escapeTailwindSelector(s));
-    const cssText = `${escapedSelectors.join(', ')} { visibility: hidden !important; pointer-events: none !important; }`;
+    const cssText = cleaned
+      .map(s => `${escapeTailwindSelector(s)} { visibility: hidden !important; pointer-events: none !important; }`)
+      .join('\n');
+    const styleId = randomUUID();
 
-    await evaluateInPage(target, (css: string) => {
-      let style = document.querySelector('style[data-spector-hide-overlay="true"]') as HTMLStyleElement | null;
-      if (!style) {
-        style = document.createElement('style');
-        style.setAttribute('data-spector-hide-overlay', 'true');
-        (document.head || document.documentElement).appendChild(style);
+    return this.operations.run(target, async () => {
+      await evaluateInPage(
+        target,
+        ({ css, id }: { css: string; id: string }) => {
+          const style = document.createElement('style');
+          style.setAttribute('data-spector-hide-overlay', 'true');
+          style.setAttribute('data-spector-hide-id', id);
+          style.textContent = css;
+          (document.head || document.documentElement).appendChild(style);
+        },
+        { css: cssText, id: styleId }
+      );
+
+      try {
+        return await runner();
+      } finally {
+        const isClosed = typeof (target as { isClosed?: unknown }).isClosed === 'function' && target.isClosed();
+        if (!isClosed) {
+          await evaluateInPage(
+            target,
+            (id: string) => {
+              const style = document.querySelector(`style[data-spector-hide-id="${id}"]`);
+              if (style) style.remove();
+            },
+            styleId
+          ).catch(() => {});
+        }
       }
-      style.textContent = css;
-    }, cssText);
-
-    try {
-      return await runner();
-    } finally {
-      await evaluateInPage(target, () => {
-        const style = document.querySelector('style[data-spector-hide-overlay="true"]');
-        if (style) style.remove();
-      }).catch(() => {});
-    }
+    });
   }
 
 }

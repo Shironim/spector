@@ -161,15 +161,23 @@ export async function runAccessibilityForensics(
     };
 
     const hasAccessibleName = (el, tag) => {
-      const ariaLabel = el.getAttribute && el.getAttribute('aria-label');
-      if (ariaLabel && ariaLabel.trim()) return true;
       const ariaLabelledBy = el.getAttribute && el.getAttribute('aria-labelledby');
       if (ariaLabelledBy && ariaLabelledBy.trim()) return true;
+      const ariaLabel = el.getAttribute && el.getAttribute('aria-label');
+      if (ariaLabel && ariaLabel.trim()) return true;
       const title = el.getAttribute && el.getAttribute('title');
       if (title && title.trim()) return true;
       if (tag === 'img') {
         const alt = el.getAttribute && el.getAttribute('alt');
         return alt !== null && alt !== undefined; // empty alt="" marks decorative img
+      }
+      if (tag === 'input') {
+        const type = (el.getAttribute('type') || '').toLowerCase();
+        if (type === 'image' && el.getAttribute('alt')?.trim()) return true;
+        if (type === 'button' || type === 'submit' || type === 'reset') {
+          const value = el.getAttribute('value');
+          if (value?.trim() || (value === null && type !== 'button')) return true;
+        }
       }
       if (tag === 'input' || tag === 'select' || tag === 'textarea') {
         const placeholder = el.getAttribute && el.getAttribute('placeholder');

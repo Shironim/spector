@@ -3,7 +3,7 @@ import type { CssCascadeEntry, CssCascadeReport, PseudoStateDelta } from '../typ
 import { TIMEOUTS } from '../constants.js';
 import { escapeTailwindSelector } from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
-import { withCdpSession } from '../utils/cdp.js';
+import { evaluateInPage, withCdpSession } from '../utils/cdp.js';
 
 const PSEUDO_TRACKED_PROPS = [
   'backgroundColor',
@@ -72,7 +72,8 @@ export async function extractPseudoStateDelta(
   const cdpPseudo = pseudoState === ':focus-visible' ? 'focus-visible' : 'hover';
 
   const readSnapshot = async () => {
-    return await page.evaluate(
+    return await evaluateInPage(
+      page,
       ({ sel, props }) => {
         const el = document.querySelector(sel);
         if (!el) return null;
@@ -94,7 +95,8 @@ export async function extractPseudoStateDelta(
           }
         };
       },
-      { sel: escaped, props: [...PSEUDO_TRACKED_PROPS] }
+      { sel: escaped, props: [...PSEUDO_TRACKED_PROPS] },
+      { timeoutMs }
     );
   };
 
@@ -170,25 +172,69 @@ interface CascadeDeclaration {
   layerOrder: number;
 }
 
-async function buildLayerOrderMap(cdp: CDPSession, nodeId: number, rules: any[]): Promise<Map<string, number>> {
+function normalizeLayerName(raw: unknown): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  return trimmed === '<anonymous>' ? '' : trimmed;
+}
+
+interface CdpLayerNode {
+  name?: string;
+  order: number;
+  subLayers?: CdpLayerNode[];
+}
+
+interface CdpCssProperty {
+  name?: string;
+  value?: string;
+  disabled?: boolean;
+  parsedOk?: boolean;
+  important?: boolean;
+}
+
+interface CdpCssStyle {
+  cssProperties?: CdpCssProperty[];
+}
+
+interface CdpRuleMatch {
+  rule?: {
+    origin?: string;
+    supports?: Array<{ active?: boolean }>;
+    media?: Array<{ mediaList?: Array<{ active?: boolean }> }>;
+    selectorList?: { text?: string };
+    layers?: Array<{ text?: string; name?: string }>;
+    style?: CdpCssStyle;
+  };
+}
+
+interface CdpMatchedStylesResult {
+  matchedCSSRules?: CdpRuleMatch[];
+  inlineStyle?: CdpCssStyle;
+  pseudoElements?: Array<{
+    pseudoType?: string;
+    matches?: CdpRuleMatch[];
+  }>;
+}
+
+async function buildLayerOrderMap(cdp: CDPSession, nodeId: number, rules: CdpRuleMatch[]): Promise<Map<string, number>> {
   const layerOrders = new Map<string, number>();
-  if (!rules?.some((entry: any) => entry.rule?.layers?.length)) {
+  if (!rules?.some((entry) => entry.rule?.layers?.length)) {
     return layerOrders;
   }
   const { rootLayer } = await cdp.send('CSS.getLayersForNode', { nodeId });
-  const visit = (layer: { name: string; order: number; subLayers?: any[] }, parent: string) => {
-    const path = parent ? `${parent}.${layer.name}` : layer.name;
+  const visit = (layer: CdpLayerNode, parent: string, hasParent: boolean) => {
+    const name = normalizeLayerName(layer.name);
+    const path = hasParent ? `${parent}.${name}` : name;
     layerOrders.set(path, layer.order);
-    for (const child of layer.subLayers || []) visit(child, path);
+    for (const child of layer.subLayers || []) visit(child, path, true);
   };
-  for (const layer of rootLayer.subLayers || []) visit(layer, '');
+  for (const layer of rootLayer?.subLayers || []) visit(layer, '', false);
   return layerOrders;
 }
 
 // CDP may supply both authored and expanded copies of the same declaration.
-function dedupeStyleDeclarations(style: any): any[] {
+function dedupeStyleDeclarations(style?: CdpCssStyle): Array<CdpCssProperty & { name: string; value: string }> {
   const seen = new Set<string>();
-  return [...(style?.cssProperties || [])].reverse().filter(prop => {
+  return [...(style?.cssProperties || [])].reverse().filter((prop): prop is CdpCssProperty & { name: string; value: string } => {
     if (!prop.name || !prop.value || prop.disabled || prop.parsedOk === false) return false;
     const key = `${prop.name.toLowerCase()}|${prop.value.replace(/\s*!important\s*$/i, '').trim()}|${Boolean(prop.important)}`;
     if (seen.has(key)) return false;
@@ -198,10 +244,10 @@ function dedupeStyleDeclarations(style: any): any[] {
 }
 
 function collectMatchedDeclarations(
-  matchedCSSRules: any[] | undefined,
+  matchedCSSRules: CdpRuleMatch[] | undefined,
   trackedSet: Set<string>,
   layerOrders: Map<string, number>,
-  inlineStyle?: any
+  inlineStyle?: CdpCssStyle
 ): Map<string, CascadeDeclaration[]> {
   const byProp = new Map<string, CascadeDeclaration[]>();
   let order = 0;
@@ -217,19 +263,31 @@ function collectMatchedDeclarations(
   for (const entry of matchedCSSRules || []) {
     const rule = entry.rule;
     if (!rule || rule.origin === 'user-agent') continue;
-    if (rule.supports?.some((condition: any) => condition.active === false)) continue;
-    if (rule.media?.some((media: any) => media.mediaList?.length && !media.mediaList.some((query: any) => query.active))) continue;
+    if (rule.supports?.some((condition) => condition.active === false)) continue;
+    if (rule.media?.some((media) => media.mediaList?.length && !media.mediaList.some((query) => query.active))) continue;
     const selectorText = rule.selectorList?.text || '(rule)';
     const originTag = rule.origin && rule.origin !== 'regular' ? ` [${rule.origin}]` : '';
-    const layerNames = (rule.layers || []).map((layer: any) => layer.text);
+    const hasLayers = Array.isArray(rule.layers) && rule.layers.length > 0;
+    const layerNames = (rule.layers || []).map((layer) => normalizeLayerName(layer?.text ?? layer?.name));
     const forwardPath = layerNames.join('.');
     const reversePath = [...layerNames].reverse().join('.');
-    const layerPath = layerOrders.has(forwardPath) ? forwardPath : reversePath;
-    const layerOrder = layerPath ? layerOrders.get(layerPath) : Number.POSITIVE_INFINITY;
-    if (layerOrder === undefined) {
-      throw new Error(`Cannot determine CSS layer order for ${layerPath}.`);
-    }
-    const sourceLabel = `${selectorText}${originTag}${layerPath ? ` [layer: ${layerPath}]` : ''}`;
+    const matchedPath = layerOrders.has(forwardPath)
+      ? forwardPath
+      : layerOrders.has(reversePath)
+        ? reversePath
+        : forwardPath;
+    const layerOrder = hasLayers
+      ? (layerOrders.get(matchedPath) ?? Number.POSITIVE_INFINITY)
+      : Number.POSITIVE_INFINITY;
+    const displayNames = layerNames.map((n: string) => n || '(anonymous)');
+    const layerDisplay = hasLayers
+      ? (layerOrders.has(forwardPath)
+          ? displayNames.join('.')
+          : layerOrders.has(reversePath)
+            ? [...displayNames].reverse().join('.')
+            : displayNames.join('.'))
+      : '';
+    const sourceLabel = `${selectorText}${originTag}${layerDisplay ? ` [layer: ${layerDisplay}]` : ''}`;
     for (const prop of dedupeStyleDeclarations(rule.style)) {
       pushDecl(prop.name, prop.value, sourceLabel, Boolean(prop.important), false, layerOrder);
     }
@@ -339,15 +397,15 @@ export async function explainCssCascade(
       throw new SpectorError('ELEMENT_NOT_READY', `Element not found for CSS cascade selector "${selector}".`);
     }
 
-    const matched: any = await cdp.send('CSS.getMatchedStylesForNode', { nodeId });
+    const matched = (await cdp.send('CSS.getMatchedStylesForNode', { nodeId })) as CdpMatchedStylesResult;
     const computed = await cdp.send('CSS.getComputedStyleForNode', { nodeId });
     const computedValues = new Map<string, string>(
       (computed.computedStyle || []).map((property: { name: string; value: string }) => [property.name, property.value])
     );
 
-    const allRules = [
+    const allRules: CdpRuleMatch[] = [
       ...(matched.matchedCSSRules || []),
-      ...((matched.pseudoElements || []).flatMap((pe: any) => pe.matches || []))
+      ...((matched.pseudoElements || []).flatMap((pe) => pe.matches || []))
     ];
     const layerOrders = await buildLayerOrderMap(cdp, nodeId, allRules);
 

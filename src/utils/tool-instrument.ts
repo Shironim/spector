@@ -1,5 +1,5 @@
 import { logger } from './logger.js';
-import { failSafeResponse } from './mcp-response.js';
+import { failSafeResponse, SpectorError } from './mcp-response.js';
 import type { McpToolResponse } from '../types.js';
 import { TELEMETRY_LIMITS } from '../constants.js';
 import { enforceResponseBudget } from './result-budget.js';
@@ -59,7 +59,7 @@ export function instrumentHandler<TArgs = Record<string, unknown>>(
             tool: toolName,
             durationMs,
             status: 'error',
-            errorCode: err instanceof Error ? err.name : 'TOOL_ERROR',
+            errorCode: err instanceof SpectorError ? err.code : err instanceof Error ? err.name : 'TOOL_ERROR',
             errorMessage: containsInput ? 'Input error redacted.' : err instanceof Error ? err.message : String(err),
           },
           failed

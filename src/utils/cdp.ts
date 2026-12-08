@@ -52,18 +52,31 @@ export function isMainFrameCorrupted(page: Page): boolean {
 export async function evaluateInPage<R, Arg = undefined>(
   page: Page,
   fn: ((arg: Arg) => R | Promise<R>) | string,
-  arg?: Arg
+  arg?: Arg,
+  options?: { timeoutMs?: number }
 ): Promise<R> {
+  const evalTimeoutMs = options?.timeoutMs ?? TIMEOUTS.CDP_CONNECT_MS;
   const pwUrl = typeof (page as { url?: unknown }).url === 'function' ? page.url() : undefined;
   let useCdpFallback = pwUrl === '' || isMainFrameCorrupted(page);
-  if (!useCdpFallback && pwUrl !== undefined && isMainFrameCorrupted(page)) {
-    const targetInfo = await getCdpTargetInfo(page);
-    useCdpFallback = Boolean(targetInfo && (pwUrl === '' || pwUrl !== targetInfo.url));
-  }
   if (!useCdpFallback) {
-    return arg === undefined
-      ? await page.evaluate(fn as () => R | Promise<R>)
-      : await page.evaluate(fn as any, arg);
+    try {
+      const evalPromise: Promise<R> = arg === undefined
+        ? page.evaluate(fn as () => R | Promise<R>)
+        : (page.evaluate(fn as any, arg) as Promise<R>);
+      return await withDeadline(evalPromise, evalTimeoutMs, 'Page evaluation');
+    } catch (evalError) {
+      if (pwUrl !== undefined) {
+        const targetInfo = await getCdpTargetInfo(page);
+        if (targetInfo && (pwUrl === '' || pwUrl !== targetInfo.url)) {
+          setMainFrameCorrupted(page, true);
+          useCdpFallback = true;
+        } else {
+          throw evalError;
+        }
+      } else {
+        throw evalError;
+      }
+    }
   }
 
   const expression = typeof fn === 'string'
@@ -72,7 +85,7 @@ export async function evaluateInPage<R, Arg = undefined>(
       ? `(${fn.toString()})()`
       : `(${fn.toString()})(${JSON.stringify(arg)})`;
 
-  return await withCdpSession(page, TIMEOUTS.CDP_CONNECT_MS, 'Page evaluation', async (cdp) => {
+  return await withCdpSession(page, evalTimeoutMs, 'Page evaluation', async (cdp) => {
     const res = await cdp.send('Runtime.evaluate', {
       expression,
       returnByValue: true,

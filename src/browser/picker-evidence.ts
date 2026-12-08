@@ -8,6 +8,7 @@ import { extractCompressedDom } from '../analyzers/dom-compressor.js';
 import { extractPseudoStateDelta } from '../analyzers/cdp-styles.js';
 import { collectPinForensics } from '../analyzers/pin-forensics.js';
 import { escapeTailwindSelector } from '../utils/selector.js';
+import { evaluateInPage } from '../utils/cdp.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
 import { TIMEOUTS } from '../constants.js';
@@ -19,7 +20,8 @@ export class PickerEvidence {
     private readonly captureScreenshotBuffer: RenderCapture['captureScreenshotBuffer'],
     private readonly assertTarget: (page: Page, url: string, changed?: boolean) => void,
     private readonly targetId: (page: Page) => string,
-    private readonly remainingTime: (localLimit: number) => number = (limit) => limit
+    private readonly remainingTime: (localLimit: number) => number = (limit) => limit,
+    private readonly readUrl: (page: Page) => string = page => page.url()
   ) {}
 
   public async collect(
@@ -33,7 +35,7 @@ export class PickerEvidence {
     let tabUrl: string | undefined;
     let tabTitle: string | undefined;
     try {
-      tabUrl = page.url();
+      tabUrl = this.readUrl(page);
       tabTitle = await page.title();
     } catch {
       // Tab metadata optional when page redirects during pick.
@@ -102,7 +104,7 @@ export class PickerEvidence {
     if (options.includeScreenshot) {
       try {
         if (raw.pinMode === 'region' && raw.rect && raw.rect.width > 0 && raw.rect.height > 0) {
-          const scroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+          const scroll = await evaluateInPage(page, () => ({ x: scrollX, y: scrollY }));
           const buf = await this.captureScreenshotBuffer(page, {
             clip: {
               x: Math.max(0, raw.rect.x + scroll.x),
@@ -123,7 +125,7 @@ export class PickerEvidence {
       }
     }
 
-    this.assertTarget(page, tabUrl ?? page.url(), this.documents.id(page) !== documentId);
+    this.assertTarget(page, tabUrl ?? this.readUrl(page), this.documents.id(page) !== documentId);
     if (elementId && raw.selector && await this.documents.elementId(page, escapeTailwindSelector(raw.selector)) !== elementId) {
       throw new SpectorError('ELEMENT_NOT_READY', 'Picked element changed while collecting evidence.');
     }
@@ -156,14 +158,14 @@ export class PickerEvidence {
             kind === 'hover' ? ':hover' : ':focus-visible',
             this.remainingTime(TIMEOUTS.CDP_CONNECT_MS)
           );
-          this.assertTarget(page, page.url(), this.documents.id(page) !== documentId);
+          this.assertTarget(page, this.readUrl(page), this.documents.id(page) !== documentId);
           if (await this.documents.elementId(page, escapeTailwindSelector(pin.selector)) !== pin.elementId) {
             pin.enrichment[kind] = { status: 'stale' }; continue;
           }
           if (kind === 'hover') pin.hoverState = delta; else pin.focusState = delta;
           pin.enrichment[kind] = { status: 'captured', observedAt: new Date().toISOString() };
         } catch (error) {
-          this.assertTarget(page, page.url(), this.documents.id(page) !== documentId);
+          this.assertTarget(page, this.readUrl(page), this.documents.id(page) !== documentId);
           pin.enrichment[kind] = { status: 'failed' };
         }
       }

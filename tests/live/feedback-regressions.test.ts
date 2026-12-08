@@ -3,6 +3,7 @@ import { chromium, type Browser } from 'playwright-core';
 import { CdpSessionManager } from '../../src/browser/cdp-session.js';
 import { seedSessionManager } from '../helpers/cdp-session-manager.js';
 import { runLayoutForensics } from '../../src/analyzers/layout-forensics.js';
+import { runAccessibilityForensics } from '../../src/analyzers/accessibility-forensics.js';
 import { registerInteractTool } from '../../src/tools/interact.js';
 let browser: Browser;
 beforeAll(async () => { browser = await chromium.launch({ executablePath: process.env.SPECTOR_TEST_CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] }); });
@@ -152,3 +153,42 @@ test('page and full-page PNG widths match the emulated breakpoint', async () => 
  }
  await page.close();
 }, 15000);
+
+test('interact accepts CSS attributes alongside explicit CSS and Tailwind classes', async () => {
+  const page = await browser.newPage();
+  try {
+    const manager = new CdpSessionManager();
+    seedSessionManager(manager, { page });
+    let handler!: (args: { action: 'click'; selector: string; waitAfterMs: number; timeout: number }) => Promise<{ isError?: boolean }>;
+    registerInteractTool({ registerTool: (_name: string, _cfg: unknown, fn: typeof handler) => { handler = fn; } } as Parameters<typeof registerInteractTool>[0], manager);
+    await page.setContent('<button class="card w-[200px]" data-url="/foo.bar" data-label="].hover:bg" data-state>Card</button>');
+    for (const selector of ['css=.card[data-url="/foo.bar"]', '.card', '.w-[200px]', '.card[data-state]', '.card[data-url="/foo.bar"]', '.card[data-label="].hover:bg"]']) {
+      const result = await handler({ action: 'click', selector, waitAfterMs: 0, timeout: 500 });
+      expect(result.isError).not.toBe(true);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('audit recognizes native button names and prefers aria-labelledby over aria-label', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`
+      <span id="primary">Primary name</span>
+      <input id="image" type="image" alt="Search">
+      <input id="submit" type="submit" value="Save changes">
+      <input id="default-submit" type="submit">
+      <input id="unnamed" type="image" style="width:48px;height:48px">
+      <input id="aria" type="image" alt="Fallback" aria-label="Secondary name" aria-labelledby="primary">
+    `);
+    expect(await page.getByRole('button', { name: 'Search', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Save changes', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Primary name', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Secondary name', exact: true }).count()).toBe(0);
+    const audit = await runAccessibilityForensics(page);
+    expect(audit?.missingNames.map(item => item.selector)).toEqual(['#unnamed']);
+  } finally {
+    await page.close();
+  }
+});

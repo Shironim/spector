@@ -136,6 +136,7 @@ export async function allocateEphemeralCdpPort(): Promise<number> {
 
 export const DEFAULT_SHARED_CDP_URL = 'http://127.0.0.1:9229';
 const SHARED_CHROME_LOCK_STALE_MS = 10_000;
+const CORRUPT_SHARED_CHROME_LOCK_GRACE_MS = 2_000;
 
 export function resolveSharedCdpUrl(env: NodeJS.ProcessEnv = process.env): string {
   const override = env.SPECTOR_SHARED_CDP_URL?.trim();
@@ -223,32 +224,50 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-function tryAcquireSharedChromeLock(lockPath: string): boolean {
-  try {
-    fs.mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
-    const fd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600);
+export function tryAcquireSharedChromeLock(lockPath: string): boolean {
+  const maxAttempts = 3;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
-    } finally {
-      fs.closeSync(fd);
-    }
-    return true;
-  } catch (err: any) {
-    if (err?.code !== 'EEXIST') return false;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(lockPath, 'utf8')) as { pid?: number; startedAt?: number };
-      const stale =
-        (typeof parsed.pid === 'number' && !isPidAlive(parsed.pid)) ||
-        (typeof parsed.startedAt === 'number' && Date.now() - parsed.startedAt > SHARED_CHROME_LOCK_STALE_MS);
-      if (stale) {
-        fs.unlinkSync(lockPath);
-        return tryAcquireSharedChromeLock(lockPath);
+      fs.mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
+      const fd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600);
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
+      } finally {
+        fs.closeSync(fd);
       }
-    } catch {
-      // Lock holder may be in flight.
+      return true;
+    } catch (err: any) {
+      if (err?.code !== 'EEXIST') return false;
+      try {
+        const st = fs.lstatSync(lockPath);
+        if (st.isSymbolicLink()) return false;
+        const ageMs = Date.now() - st.mtimeMs;
+        const raw = fs.readFileSync(lockPath, 'utf8');
+        let stale = false;
+        try {
+          const parsed = JSON.parse(raw) as { pid?: number; startedAt?: number } | null;
+          if (!parsed || typeof parsed !== 'object' || (typeof parsed.pid !== 'number' && typeof parsed.startedAt !== 'number')) {
+            stale = ageMs > CORRUPT_SHARED_CHROME_LOCK_GRACE_MS;
+          } else {
+            stale =
+              (typeof parsed.pid === 'number' && !isPidAlive(parsed.pid)) ||
+              (typeof parsed.startedAt === 'number' && Date.now() - parsed.startedAt > SHARED_CHROME_LOCK_STALE_MS) ||
+              ageMs > SHARED_CHROME_LOCK_STALE_MS;
+          }
+        } catch {
+          stale = ageMs > CORRUPT_SHARED_CHROME_LOCK_GRACE_MS;
+        }
+        if (!stale) return false;
+        fs.unlinkSync(lockPath);
+      } catch (innerErr: any) {
+        if (innerErr?.code === 'ENOENT') {
+          continue;
+        }
+        return false;
+      }
     }
-    return false;
   }
+  return false;
 }
 
 export async function launchChromeForCdp(
