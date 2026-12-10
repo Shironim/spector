@@ -33,7 +33,7 @@ export class RenderCapture {
     page: Page,
     options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number } = {}
   ): Promise<Buffer> {
-    return this.operations.run(page, () => this.captureProductScreenshot(page, options));
+    return this.operations.run(page, () => this.captureProductScreenshot(page, options), { timeoutMs: options.timeoutMs });
   }
 
   private async captureProductScreenshot(
@@ -81,16 +81,30 @@ export class RenderCapture {
         { details: { pixels, limitPixels: TOKEN_BUDGETS.MAX_SCREENSHOT_PIXELS } });
     }
     return await withCdpSession(page, timeout, 'Screenshot capture', async (cdp) => {
-      // Playwright screenshots can restore cached viewport sizes over CDP breakpoint emulation.
-      const result = await cdp.send('Page.captureScreenshot', {
-        format: 'png',
-        captureBeyondViewport: true,
-        clip: { ...clip, scale: 1 }
-      });
-      if (Buffer.byteLength(result.data, 'base64') > TOKEN_BUDGETS.MAX_SCREENSHOT_BYTES) {
-        throw new SpectorError('RESOURCE_LIMIT_EXCEEDED', 'Screenshot exceeds the encoded image byte budget.');
+      // Pause script execution during compositor readback so continuous rAF/canvas loops cannot starve fullPage capture.
+      let scriptPaused = false;
+      try {
+        await cdp.send('Emulation.setScriptExecutionDisabled', { value: true });
+        scriptPaused = true;
+      } catch {
+        // Best-effort: proceed even if the target does not support script pausing.
       }
-      return Buffer.from(result.data, 'base64');
+      try {
+        // Playwright screenshots can restore cached viewport sizes over CDP breakpoint emulation.
+        const result = await cdp.send('Page.captureScreenshot', {
+          format: 'png',
+          captureBeyondViewport: true,
+          clip: { ...clip, scale: 1 }
+        });
+        if (Buffer.byteLength(result.data, 'base64') > TOKEN_BUDGETS.MAX_SCREENSHOT_BYTES) {
+          throw new SpectorError('RESOURCE_LIMIT_EXCEEDED', 'Screenshot exceeds the encoded image byte budget.');
+        }
+        return Buffer.from(result.data, 'base64');
+      } finally {
+        if (scriptPaused) {
+          await cdp.send('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {});
+        }
+      }
     });
   }
 
@@ -163,7 +177,7 @@ export class RenderCapture {
               innerWidth === expected.width && innerHeight === expected.height &&
               devicePixelRatio === expected.deviceScaleFactor &&
               screen.width === expected.screenWidth && screen.height === expected.screenHeight,
-              before, { timeout: 1000 });
+              before, { timeout: 3000 });
           }
         } catch (restoreError) {
           throw new AggregateError(

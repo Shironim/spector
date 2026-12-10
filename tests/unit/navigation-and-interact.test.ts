@@ -7,17 +7,30 @@ import { SpectorError } from '../../src/utils/mcp-response.js';
 import { escapeTailwindSelector } from '../../src/utils/selector.js';
 
 describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
-  test('validateNavigationUrl allows local dev hosts, relative paths, and same-origin routes while blocking external origins & dangerous protocols', () => {
+  test('validateNavigationUrl allows local dev hosts, relative paths, and public http/https URLs while blocking dangerous protocols, metadata SSRF hosts, and non-allowlisted origins when SPECTOR_ALLOWED_ORIGINS is set', () => {
     expect(validateNavigationUrl('http://localhost:3001/admin/product')).toBe('http://localhost:3001/admin/product');
     expect(validateNavigationUrl('http://127.0.0.1:8080/health')).toBe('http://127.0.0.1:8080/health');
     expect(validateNavigationUrl('https://pos.test/orders')).toBe('https://pos.test/orders');
     expect(validateNavigationUrl('/admin/product?page=2', 'http://localhost:3001/admin')).toBe('http://localhost:3001/admin/product?page=2');
     expect(validateNavigationUrl('https://staging.example.com/orders', 'https://staging.example.com/dashboard')).toBe('https://staging.example.com/orders');
+    expect(validateNavigationUrl('https://ende.digital/', 'http://localhost:3001/admin')).toBe('https://ende.digital/');
 
-    expect(() => validateNavigationUrl('https://evil.example.com/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    // Optional SPECTOR_ALLOWED_ORIGINS allowlist enforcement
+    expect(validateNavigationUrl('https://ende.digital/work', 'http://localhost:3001/admin', 'https://ende.digital,https://staging.example.com')).toBe('https://ende.digital/work');
+    expect(() => validateNavigationUrl('https://evil.example.com/', 'http://localhost:3001/admin', 'https://ende.digital')).toThrow(/blocked/i);
+
+    // Mandatory SSRF / cloud metadata host blocklist
+    expect(() => validateNavigationUrl('http://169.254.169.254/latest/meta-data/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://metadata.google.internal/computeMetadata/v1/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://[fd00:ec2::254]/latest/meta-data/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+
+    // Dangerous protocols
     expect(() => validateNavigationUrl('javascript:alert(1)', 'http://localhost:3001/admin')).toThrow(/not allowed/i);
     expect(() => validateNavigationUrl('file:///etc/passwd', 'http://localhost:3001/admin')).toThrow(/not allowed/i);
     expect(() => validateNavigationUrl('chrome://settings', 'http://localhost:3001/admin')).toThrow(/not allowed/i);
+    expect(() => validateNavigationUrl('chrome-extension://abcdef/popup.html', 'http://localhost:3001/admin')).toThrow(/not allowed/i);
+    expect(() => validateNavigationUrl('data:text/html,<h1>x</h1>', 'http://localhost:3001/admin')).toThrow(/not allowed/i);
+    expect(() => validateNavigationUrl('about:blank', 'http://localhost:3001/admin')).toThrow(/not allowed/i);
     expect(() => validateNavigationUrl('   ', 'http://localhost:3001/admin')).toThrow(/required/i);
   });
 
@@ -71,14 +84,21 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
       expect(reloadRes.isError).not.toBe(true);
       expect(JSON.parse((reloadRes.content as Array<{ text: string }>)[0].text).status).toBe('reloaded');
 
+      const externalRes = await client.callTool({
+        name: 'spector_tabs',
+        arguments: { action: 'navigate', url: 'https://external.example/landing' }
+      });
+      expect(externalRes.isError).not.toBe(true);
+      expect(JSON.parse((externalRes.content as Array<{ text: string }>)[0].text).activeTab.url).toBe('https://external.example/landing');
+
       const deniedRes = await client.callTool({
         name: 'spector_tabs',
-        arguments: { action: 'navigate', url: 'https://external-untrusted.example/' }
+        arguments: { action: 'navigate', url: 'http://169.254.169.254/latest/meta-data/' }
       });
       expect(deniedRes.isError).toBe(true);
       expect((deniedRes.content as Array<{ text: string }>)[0].text).toContain('NAVIGATION_DENIED');
 
-      expect(actions).toEqual(['goto:http://localhost:3001/admin/product', 'reload']);
+      expect(actions).toEqual(['goto:http://localhost:3001/admin/product', 'reload', 'goto:https://external.example/landing']);
     } finally {
       await client.close();
       await server.close();

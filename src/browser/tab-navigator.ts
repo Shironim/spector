@@ -58,7 +58,33 @@ const TAB_MATCHERS: ReadonlyArray<TabMatcher> = [
   }
 ];
 
-export function validateNavigationUrl(rawUrl: string, currentUrl?: string): string {
+const BLOCKED_METADATA_HOSTS = new Set([
+  '169.254.169.254',
+  '169.254.170.2',
+  '100.100.100.200',
+  'metadata.google.internal',
+  'metadata.goog',
+  'fd00:ec2::254',
+  '[fd00:ec2::254]'
+]);
+
+function parseAllowedOrigins(raw?: string): Set<string> | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  const origins = new Set<string>();
+  for (const entry of value.split(',')) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    try {
+      origins.add(new URL(trimmed).origin.toLowerCase());
+    } catch {
+      origins.add(trimmed.toLowerCase().replace(/\/+$/, ''));
+    }
+  }
+  return origins.size > 0 ? origins : undefined;
+}
+
+export function validateNavigationUrl(rawUrl: string, currentUrl?: string, allowedOriginsEnv?: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
     throw new SpectorError('INVALID_TOOL_INPUT', 'url is required when action is "navigate".');
@@ -93,6 +119,13 @@ export function validateNavigationUrl(rawUrl: string, currentUrl?: string): stri
   }
 
   const host = parsed.hostname.toLowerCase();
+  if (BLOCKED_METADATA_HOSTS.has(host)) {
+    throw new SpectorError(
+      'NAVIGATION_DENIED',
+      `Navigation to internal metadata host "${host}" is blocked.`
+    );
+  }
+
   const isLocalDevHost =
     host === 'localhost' ||
     host === '127.0.0.1' ||
@@ -103,11 +136,12 @@ export function validateNavigationUrl(rawUrl: string, currentUrl?: string): stri
     host.endsWith('.local');
 
   const isSameOrigin = Boolean(currentParsed && parsed.origin === currentParsed.origin);
+  const allowedOrigins = parseAllowedOrigins(allowedOriginsEnv ?? process.env.SPECTOR_ALLOWED_ORIGINS);
 
-  if (!isLocalDevHost && !isSameOrigin) {
+  if (allowedOrigins && !isLocalDevHost && !isSameOrigin && !allowedOrigins.has(parsed.origin.toLowerCase())) {
     throw new SpectorError(
       'NAVIGATION_DENIED',
-      `Navigation to external origin "${parsed.origin}" is blocked (allowed: localhost/local dev hosts or same-origin as active tab).`
+      `Navigation to external origin "${parsed.origin}" is blocked by SPECTOR_ALLOWED_ORIGINS.`
     );
   }
 

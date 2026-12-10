@@ -52,7 +52,14 @@ export function registerInspectTools(
     hideSelectors: z
       .array(z.string())
       .optional()
-      .describe('Optional CSS selectors to temporarily hide during screenshot capture and restore afterward.')
+      .describe('Optional CSS selectors to temporarily hide during screenshot capture and restore afterward.'),
+    timeoutMs: z
+      .number()
+      .int()
+      .min(1000)
+      .max(120000)
+      .optional()
+      .describe('Optional screenshot capture timeout in milliseconds (default: 15000).')
   };
 
   server.registerTool(
@@ -79,7 +86,8 @@ export function registerInspectTools(
       reducedMotion?: boolean;
       hideDevtoolsOverlays?: boolean;
       hideSelectors?: string[];
-    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors }) => {
+      timeoutMs?: number;
+    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors, timeoutMs }) => {
       const page = await manager.ensurePage();
 
       const operationUrl = expectedUrl ?? manager.pageUrl(page);
@@ -105,7 +113,7 @@ export function registerInspectTools(
       const runCapture = async () => {
         if (resolvedThemes.length === 1 && !hasBreakpoints) {
           return await manager.withEmulatedMedia({ colorScheme: resolvedThemes[0], reducedMotion }, async () => {
-            const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage });
+            const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs });
             manager.assertTarget(page, operationUrl);
             const metadata = await manager.captureMetadata(page, selector);
             manager.assertTarget(page, operationUrl);
@@ -146,7 +154,7 @@ export function registerInspectTools(
                 let buffer: Buffer | undefined;
                 let errorCode: string | undefined;
                 try {
-                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage });
+                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs });
                 } catch (error) {
                   manager.assertTarget(page, operationUrl);
                   if (!(error instanceof SpectorError) || error.code !== 'ELEMENT_NOT_READY') throw error;

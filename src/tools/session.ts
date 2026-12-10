@@ -114,7 +114,7 @@ export function registerSessionTools(
     'spector_tabs',
     {
       title: 'List, Switch & Navigate Chrome Tabs',
-      description: '[ROUTING: TABS & READ-SAFE NAVIGATION] Lists open Chrome tabs, switches active tab, reloads the active tab, or navigates to local dev / same-origin routes without losing auth sessions.',
+      description: '[ROUTING: TABS & NAVIGATION] Lists open Chrome tabs, switches active tab, reloads the active tab, or navigates to local dev and public http/https URLs without losing auth sessions.',
       inputSchema: tabsSchema,
       annotations: {
         readOnlyHint: false,
