@@ -43,8 +43,10 @@
     "build": "bun -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\" && bun build ./src/index.ts --outdir ./dist --target node --external playwright-core --external @modelcontextprotocol/sdk --external zod",
     "build:tsc": "tsc",
     "test": "bun test tests/unit",
+    "test:ci": "bun test tests/unit && bunx --no-install tsc --noEmit",
     "test:live": "bun tests/live/live-verification.mjs",
     "test:regressions": "bun run build && bun test tests/live/*.test.ts",
+    "test:local": "bun run test:regressions && bun run test:live",
     "prepack": "npm run build && npm test",
     "prepublishOnly": "npm run build && npm test",
     "start": "node dist/index.js serve"
