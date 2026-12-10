@@ -295,4 +295,112 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
       await server.close();
     }
   });
+
+  test('spector_interact supports fill, press (selector and global), and reports scrolled on scrollTo', async () => {
+    const manager = new CdpSessionManager();
+    const events: string[] = [];
+    let currentScrollY = 0;
+
+    const fakePage = {
+      isClosed: () => false,
+      url: () => 'https://staging.example.com/login',
+      viewportSize: () => ({ width: 1440, height: 900 }),
+      keyboard: {
+        press: async (key: string) => {
+          events.push(`keyboard.press:${key}`);
+        }
+      },
+      locator: (selector: string) => ({
+        first: () => ({
+          waitFor: async () => {
+            events.push(`waitFor:${selector}`);
+          },
+          fill: async (val: string) => {
+            events.push(`fill:${selector}=${val.length}`);
+          },
+          press: async (key: string) => {
+            events.push(`locator.press:${selector}:${key}`);
+          }
+        })
+      }),
+      evaluate: async (_fn: unknown, arg?: unknown) => {
+        if (typeof arg === 'number') {
+          if (arg > 0) currentScrollY = arg;
+          return undefined;
+        }
+        if (typeof _fn === 'function' && String(_fn).includes('activeElementTag')) {
+          return { scrollY: currentScrollY, activeElementTag: 'input' };
+        }
+        return currentScrollY;
+      }
+    };
+
+    (manager as any).ensurePage = async () => fakePage;
+    (manager as any).assertTarget = () => {};
+    (manager as any).documentId = () => 'document-1';
+    (manager as any).runBrowserOperation = async (fn: () => Promise<unknown>) => await fn();
+
+    const server = createSpectorServer(manager);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'interact-fill-press-test', version: '1.0.0' });
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+
+    try {
+      const fillRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'fill', selector: 'input[type="email"]', value: 'dimas@kmcomp.com', waitAfterMs: 0 }
+      });
+      expect(fillRes.isError).not.toBe(true);
+      expect(JSON.parse((fillRes.content as Array<{ text: string }>)[0].text).action).toBe('fill');
+
+      const missingValRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'fill', selector: 'input[type="email"]' }
+      });
+      expect(missingValRes.isError).toBe(true);
+
+      const pressSelRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'press', selector: 'input[type="password"]', key: 'Enter', waitAfterMs: 0 }
+      });
+      expect(pressSelRes.isError).not.toBe(true);
+      expect(JSON.parse((pressSelRes.content as Array<{ text: string }>)[0].text).key).toBe('Enter');
+
+      const pressGlobalRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'press', key: 'Escape', waitAfterMs: 0 }
+      });
+      expect(pressGlobalRes.isError).not.toBe(true);
+
+      const missingKeyRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'press' }
+      });
+      expect(missingKeyRes.isError).toBe(true);
+
+      const scrollMovedRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'scrollTo', y: 400, waitAfterMs: 0 }
+      });
+      expect(JSON.parse((scrollMovedRes.content as Array<{ text: string }>)[0].text).scrolled).toBe(true);
+
+      const scrollNoOpRes = await client.callTool({
+        name: 'spector_interact',
+        arguments: { action: 'scrollTo', y: 0, waitAfterMs: 0 }
+      });
+      expect(JSON.parse((scrollNoOpRes.content as Array<{ text: string }>)[0].text).scrolled).toBe(false);
+
+      expect(events).toEqual([
+        'waitFor:input[type="email"]',
+        'fill:input[type="email"]=16',
+        'waitFor:input[type="password"]',
+        'locator.press:input[type="password"]:Enter',
+        'keyboard.press:Escape'
+      ]);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

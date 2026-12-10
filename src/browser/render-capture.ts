@@ -180,10 +180,16 @@ export class RenderCapture {
               before, { timeout: 3000 });
           }
         } catch (restoreError) {
-          throw new AggregateError(
-            operationError ? [operationError, restoreError] : [restoreError],
-            'Breakpoint audit failed to restore the original viewport.'
-          );
+          if (operationError) {
+            logger.warn('viewport_restore_failed_after_error', {
+              error: restoreError instanceof Error ? restoreError.message : String(restoreError)
+            });
+          } else {
+            throw new AggregateError(
+              [restoreError],
+              'Breakpoint audit failed to restore the original viewport.'
+            );
+          }
         }
       }
       return results;

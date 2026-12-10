@@ -11,12 +11,20 @@ import { diagnoseInteractSelector, throwElementNotReady } from '../browser/inter
 export function registerInteractTool(server: McpServer, manager: CdpSessionManager): void {
   const interactSchema = {
     action: z
-      .enum(['click', 'hover', 'scrollTo'])
-      .describe('Minimal inspection UI trigger: "click" (open dropdown/tab/modal/navigate same-tab), "hover" (reveal hover state/tooltip), or "scrollTo" (scroll selector into view or scroll window to y)'),
+      .enum(['click', 'hover', 'scrollTo', 'fill', 'press'])
+      .describe('UI interaction trigger: "click" (open dropdown/tab/modal/navigate same-tab), "hover" (reveal hover state/tooltip), "scrollTo" (scroll selector into view or scroll window to y), "fill" (fill input/textarea with value), or "press" (press keyboard key such as Enter/Escape/Tab)'),
     selector: z
       .string()
       .optional()
-      .describe('Target CSS selector or Playwright locator (e.g. text="...", role=button[name="..."]) (required for "click" and "hover"; optional for "scrollTo" when y is provided)'),
+      .describe('Target CSS selector or Playwright locator (e.g. text="...", role=button[name="..."]) (required for "click", "hover", and "fill"; optional for "scrollTo" and "press")'),
+    value: z
+      .string()
+      .optional()
+      .describe('Text value to enter when action is "fill" (automatically redacted from telemetry and error logs)'),
+    key: z
+      .string()
+      .optional()
+      .describe('Keyboard key name when action is "press" (e.g. "Enter", "Escape", "Tab")'),
     y: z
       .number()
       .optional()
@@ -54,7 +62,7 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
     'spector_interact',
     {
       title: 'Minimal UI Inspection Trigger',
-      description: '[MINIMAL UI STATE TRIGGER] Triggers lightweight UI states (click, hover, scrollTo) to open dropdowns, tabs, modals, navigate same-tab routes, or scroll sections during visual/CSS inspection. For multi-step forms or E2E flows, use a dedicated browser automation tool.',
+      description: '[UI STATE TRIGGER] Triggers UI states (click, hover, scrollTo, fill, press) to open dropdowns/modals, fill forms/filters, submit with keyboard keys, navigate same-tab routes, or scroll sections during visual/CSS inspection.',
       inputSchema: interactSchema,
       annotations: {
         readOnlyHint: false,
@@ -64,8 +72,10 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
       }
     },
     instrumentHandler<{
-      action: 'click' | 'hover' | 'scrollTo';
+      action: 'click' | 'hover' | 'scrollTo' | 'fill' | 'press';
       selector?: string;
+      value?: string;
+      key?: string;
       y?: number;
       expectedUrl?: string;
       waitAfterMs?: number;
@@ -73,10 +83,17 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
       timeoutMs?: number;
     }>(
       'spector_interact',
-      async ({ action, selector, y, expectedUrl, waitAfterMs, waitForSelectorTimeoutMs, timeoutMs }) => {
+      async ({ action, selector, value, key, y, expectedUrl, waitAfterMs, waitForSelectorTimeoutMs, timeoutMs }) => {
         const rawSelector = selector?.trim() || undefined;
-        if ((action === 'click' || action === 'hover') && !rawSelector) {
+        const rawKey = key?.trim() || undefined;
+        if ((action === 'click' || action === 'hover' || action === 'fill') && !rawSelector) {
           throw new SpectorError('INVALID_TOOL_INPUT', `selector is required when action is "${action}".`);
+        }
+        if (action === 'fill' && value === undefined) {
+          throw new SpectorError('INVALID_TOOL_INPUT', 'value is required when action is "fill".');
+        }
+        if (action === 'press' && !rawKey) {
+          throw new SpectorError('INVALID_TOOL_INPUT', 'key is required when action is "press".');
         }
         if (action === 'scrollTo' && !rawSelector && y === undefined) {
           throw new SpectorError('INVALID_TOOL_INPUT', 'Provide either selector or y when action is "scrollTo".');
@@ -93,7 +110,11 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
           const operationUrl = expectedUrl ?? previousUrl;
           manager.assertTarget(page, operationUrl);
 
-          if ((action === 'click' || action === 'hover') && rawSelector) {
+          const beforeScrollY = action === 'scrollTo'
+            ? await evaluateInPage(page, () => Math.round(window.scrollY || document.documentElement.scrollTop || 0)).catch(() => 0)
+            : undefined;
+
+          if ((action === 'click' || action === 'hover' || action === 'fill') && rawSelector) {
             const isEngine = isPlaywrightSelectorEngine(rawSelector);
             const escaped = escapeTailwindSelector(rawSelector);
             const locator = page.locator(escaped).first();
@@ -108,12 +129,36 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
             try {
               if (action === 'click') {
                 await locator.click({ timeout });
-              } else {
+              } else if (action === 'hover') {
                 await locator.hover({ timeout });
+              } else {
+                await locator.fill(value!, { timeout });
               }
             } catch (err) {
               const diag = await diagnoseInteractSelector(page, rawSelector, escaped, isEngine);
               throwElementNotReady(rawSelector, diag, err);
+            }
+          } else if (action === 'press' && rawKey) {
+            if (rawSelector) {
+              const isEngine = isPlaywrightSelectorEngine(rawSelector);
+              const escaped = escapeTailwindSelector(rawSelector);
+              const locator = page.locator(escaped).first();
+              if (typeof (locator as { waitFor?: unknown }).waitFor === 'function') {
+                try {
+                  await locator.waitFor({ state: 'visible', timeout: selectorTimeout });
+                } catch (err) {
+                  const diag = await diagnoseInteractSelector(page, rawSelector, escaped, isEngine);
+                  throwElementNotReady(rawSelector, diag, err);
+                }
+              }
+              try {
+                await locator.press(rawKey, { timeout });
+              } catch (err) {
+                const diag = await diagnoseInteractSelector(page, rawSelector, escaped, isEngine);
+                throwElementNotReady(rawSelector, diag, err);
+              }
+            } else {
+              await page.keyboard.press(rawKey);
             }
           } else if (action === 'scrollTo') {
             if (rawSelector) {
@@ -152,7 +197,8 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
             await new Promise(resolve => setTimeout(resolve, settleMs));
           }
 
-          if (action === 'click' && typeof (page as { waitForLoadState?: unknown }).waitForLoadState === 'function') {
+          const mayNavigate = action === 'click' || action === 'press';
+          if (mayNavigate && typeof (page as { waitForLoadState?: unknown }).waitForLoadState === 'function') {
             await page.waitForLoadState('domcontentloaded', { timeout: Math.min(1000, timeout) }).catch(() => {});
           }
 
@@ -164,7 +210,7 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
             await manager.resolvePageInfo(page).catch(() => {});
           }
 
-          if (action !== 'click') {
+          if (!mayNavigate) {
             manager.assertTarget(page, operationUrl);
           }
 
@@ -181,15 +227,17 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
             status: 'ok',
             action,
             ...(rawSelector ? { selector: rawSelector } : {}),
+            ...(rawKey ? { key: rawKey } : {}),
             ...(y !== undefined ? { y } : {}),
             url: currentUrl,
             navigated,
             ...(navigated ? { previousUrl, currentUrl } : {}),
             documentId: currentDocumentId,
             scrollY: state.scrollY,
+            ...(beforeScrollY !== undefined ? { scrolled: state.scrollY !== beforeScrollY } : {}),
             ...(state.activeElementTag ? { activeElementTag: state.activeElementTag } : {})
           });
-        }, action === 'click');
+        }, action === 'click' || action === 'press');
       }
     )
   );
