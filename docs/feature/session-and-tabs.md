@@ -34,9 +34,9 @@ Unified tab discovery and switching tool.
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `action` | `"list" \| "select" \| "navigate" \| "reload"` | *inferred* | `"list"` returns all open tabs; `"select"` switches the active target; `"navigate"` loads a localhost/same-origin URL (or relative path); `"reload"` reloads the active tab. If omitted: defaults to `"select"` when `index`, `url`, `title`, or `latest: true` is provided, otherwise `"list"`. |
+| `action` | `"list" \| "select" \| "navigate" \| "reload"` | *inferred* | `"list"` returns all open tabs; `"select"` switches the active target; `"navigate"` loads an `http://` or `https://` URL (or relative path); `"reload"` reloads the active tab. If omitted: defaults to `"select"` when `index`, `url`, `title`, or `latest: true` is provided, otherwise `"list"`. |
 | `index` | `number` | — | Target tab index from `spector_tabs({ action: "list" })`. |
-| `url` | `string` | — | URL substring/glob for `"select"`, or localhost/same-origin URL (or relative path) for `"navigate"`. |
+| `url` | `string` | — | URL substring/glob for `"select"`, or `http://`/`https://` URL (or relative path) for `"navigate"`. |
 | `title` | `string` | — | Page title substring to match for `"select"`. |
 | `latest` | `boolean` | — | Selects the newest/last tab in browser context order (useful to sync after an external CDP client opens a tab). |
 | `waitUntil` | `"load" \| "domcontentloaded" \| "networkidle"` | `"load"` | Navigation/reload lifecycle event to wait for. |
@@ -48,4 +48,5 @@ Unified tab discovery and switching tool.
 - Opening new tabs or reattaching to the same connected context **does not hijack** the currently selected tab.
 - If the selected tab is closed externally, dependent operations fail with `TARGET_CHANGED`. Recover explicitly via `spector_tabs({ action: "list" })` and `spector_tabs({ action: "select", ... })`.
 - If no tab matches the filter, returns `TAB_NOT_FOUND`.
-- `action: "navigate"` permits `http://` and `https://` URLs targeting local dev hosts (`localhost`, `127.0.0.1`, `::1`, `[::1]`, `*.localhost`, `*.test`, `*.local`) or the active tab's origin; external origins and non-HTTP protocols fail with `NAVIGATION_DENIED`.
+- `action: "navigate"` permits public and local `http://` and `https://` URLs (including relative paths resolved against the active tab). Dangerous schemes (`file:`, `chrome:`, `chrome-extension:`, `javascript:`, `data:`, `about:`) and cloud metadata SSRF hosts (`169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `metadata.google.internal`, `metadata.goog`, `fd00:ec2::254`) fail with `NAVIGATION_DENIED`. When `SPECTOR_ALLOWED_ORIGINS` is set (comma-separated origins), navigation is additionally restricted to those origins.
+- After `waitUntil: "domcontentloaded"` navigation, Spector waits `TIMEOUTS.SETTLING_DELAY_MS` (`300 ms`) so immediate SPA/auth redirects settle before returning.

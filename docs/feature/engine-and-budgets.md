@@ -22,7 +22,7 @@ Source: [src/browser/cdp-session.ts](../../src/browser/cdp-session.ts), [src/bro
 
 Every read/capture operation records metadata with a session-local `targetId`, `documentId`, sanitized URL (`evidenceUrl` redacts credentials, query parameter values, and fragments), actual render dimensions, and timestamp:
 
-- **Main-Frame Navigation Guard:** `spector_capture_screenshot`, `spector_diagnose`, and non-`click` `spector_interact` actions reject observed main-frame navigation (`allowNavigation: false`), including a same-URL reload. `spector_tabs` (`navigate`/`reload`) and `spector_interact({ action: "click" })` set `allowNavigation: true` while still enforcing active-tab identity.
+- **Main-Frame Navigation Guard:** `spector_capture_screenshot`, `spector_diagnose`, and non-navigating `spector_interact` actions (`hover`, `scrollTo`, `fill`) reject observed main-frame navigation (`allowNavigation: false`), including a same-URL reload. `spector_tabs` (`navigate`/`reload`) and `spector_interact` (`click`/`press`) set `allowNavigation: true` while still enforcing active-tab identity.
 - **Target Closure:** If the selected tab closes or switches unexpectedly, dependent operations fail with `TARGET_CHANGED`.
 - **Activity Marker Exclusion:** Analyzers ignore any DOM subtree marked with `[data-spector-activity]`.
 
@@ -33,7 +33,7 @@ Every read/capture operation records metadata with a session-local `targetId`, `
 | Resource | Limit | Error / Handling |
 | :--- | :--- | :--- |
 | **MCP Response JSON** | `12 MiB` (`12 * 1024 * 1024` UTF-8 bytes) | `RESOURCE_LIMIT_EXCEEDED` (enforced before `clearAfterRead` / `clearLogs` drains state). |
-| **Screenshot Size / Pixels** | `6 MiB` PNG / `12,000,000` physical pixels | `RESOURCE_LIMIT_EXCEEDED` |
+| **Screenshot Size / Pixels / Timeout** | `6 MiB` encoded (PNG/JPEG/WebP) / `12,000,000` physical pixels / `15,000 ms` default timeout | `RESOURCE_LIMIT_EXCEEDED` / `OPERATION_TIMEOUT` |
 | **Browser Picker Payload** | `512 KiB` / `10` pins (`MAX_PIN_QUEUE`) | Validated by Zod before collection (`INVALID_TOOL_INPUT` / `RESOURCE_LIMIT_EXCEEDED`). |
 | **DOM Tree** | `1000` nodes / `64,000` chars / depth `8` | Truncated with explicit coverage header. |
 | **Diagnose Scan & Issues** | `1200` default elements (`2500` max) / `15` issues per category / `150` subtree elements | Reported with `coverage` limit indicators (`elementLimitReached`, `categoriesAtLimit`). |

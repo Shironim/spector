@@ -93,18 +93,18 @@ Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). La
 
 ## Core Capabilities
 
-- **Session-Preserving Chrome Attach (`spector_attach`, `spector_tabs`):** Connects to local Chrome (`localhost`, `127.0.0.1`, `::1`), supports `cdpUrl: "auto"` (isolated per-window ephemeral port/profile) and `cdpUrl: "shared"` / `SPECTOR_SHARED_CHROME=1` (`1` shared Chromium process with an isolated `BrowserContext` per window), optional `sessionKey` and `headless` (`--headless=new`), and keeps cookies/auth sessions intact without killing physical/shared Chrome on disconnect. Navigates local dev or same-origin routes with automatic per-tab log clearing (`clearLogsOnNavigate: true`).
+- **Session-Preserving Chrome Attach (`spector_attach`, `spector_tabs`):** Connects to local Chrome (`localhost`, `127.0.0.1`, `::1`), supports `cdpUrl: "auto"` (isolated per-window ephemeral port/profile) and `cdpUrl: "shared"` / `SPECTOR_SHARED_CHROME=1` (`1` shared Chromium process with an isolated `BrowserContext` per window), optional `sessionKey` and `headless` (`--headless=new`), and keeps cookies/auth sessions intact without killing physical/shared Chrome on disconnect. Navigates public or local `http://`/`https://` routes (with scheme + cloud metadata SSRF guard and optional `SPECTOR_ALLOWED_ORIGINS`) with automatic per-tab log clearing (`clearLogsOnNavigate: true`).
 - **Point → Annotate → Send Overlay (`Alt + P` & `spector_picker`):**
   - Click an element or drag a region automatically, and step up/down the DOM tree with `↑`/`↓` (or `Shift + Scroll`).
   - Add notes, queue up to `10` pins (`+ Pin`), compare Target A vs Reference B across tabs, or snapshot selectors programmatically (`action: "snapshot"`).
   - **Auto-Forensics & Before/After Verification (`action: "verify"`):** Attaches overridden CSS cascade rules and layout traps on pin, then returns `rectDelta`, `styleChanges`, `forensicsDelta`, and a cropped PNG after edits.
 - **Compact UI & CSS Forensics (`spector_diagnose`):**
-  - **Grouped compact output (`detail: "compact"` default):** Collapses repetitive findings by selector pattern; pass `detail: "full"` for raw arrays.
+  - **Grouped compact, delta & interactive output (`detail: "compact"` default):** Collapses repetitive findings by selector pattern; pass `detail: "full"` for raw arrays, `detail: "delta"` for minimal diff-only re-checks, or `detail: "interactive"` for a fast-path map of visible interactive elements.
   - **Layout & clipping traps:** Detects document horizontal overflow, scrollable table overflow (`internalHorizontalScroll`), viewport/container-clipped interactive elements (`clippedInViewport`), sticky/z-index traps, inactive CSS, and broken images/fonts, prioritizing open `[role="dialog"]` / `[aria-modal="true"]` roots and sampling repetitive table rows when exceeding `maxElements` (`1200` default, `2500` max).
   - **WCAG 2.2 accessibility & multi-theme (`colorSchemes`):** Audits computed color contrast (excluding `aria-hidden="true"` non-interactive subtrees and pure decorative separators), missing accessible names, heading hierarchy, and mobile touch targets separated into `error` (`<24px` non-inline) and `advisory` (`24–43px`).
   - **DOM → Source File Mapping (`sourceFile`):** Resolves dev-mode component paths for Vue 3/Nuxt (`__vueParentComponent`), React 17/18 (`_debugSource`), and React 19 (`_debugStack`).
   - **Session Diff (`delta`) & Scoped Logs:** Tracks per-`(targetId, url, rootSelector, viewportKey, colorScheme)` baselines across runs and isolates console/network logs by `current-document`, `active-tab`, or `browser-session`.
-- **Viewport, Breakpoint & Theme Snapshots (`spector_capture_screenshot`, `spector_interact`):** Captures single `viewport`, `mobile`/`tablet`/`desktop` `breakpoints`, and batch `colorSchemes: ["light", "dark"]` PNGs with `hideDevtoolsOverlays` / `hideSelectors` and automatic viewport/media restoration; triggers `click` (allowing same-tab navigations), `hover`, and `scrollTo` with DOM existence & candidate hints on failure.
+- **Viewport, Breakpoint & Theme Snapshots (`spector_capture_screenshot`, `spector_interact`):** Captures single `viewport`, `mobile`/`tablet`/`desktop` `breakpoints`, and batch `colorSchemes: ["light", "dark"]` screenshots (`png`, `jpeg`, or `webp` with `quality` and `timeoutMs`) with rAF stabilization, `hideDevtoolsOverlays` / `hideSelectors`, and automatic viewport/media restoration; triggers `click` and `press` (allowing same-tab navigations), `hover`, `fill` (auto-redacted `value`), and `scrollTo` (with `scrolled` feedback) plus DOM existence & candidate hints on failure.
 
 ---
 
@@ -113,11 +113,11 @@ Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). La
 | Tool | Purpose |
 | :--- | :--- |
 | `spector_attach` | Connects to local Chrome CDP (`cdpUrl`: endpoint URL, `"auto"`, or `"shared"` / `SPECTOR_SHARED_CHROME=1`; supports `headless` and `sessionKey`). |
-| `spector_tabs` | Lists open tabs (`"list"`), switches active tab (`"select"`), reloads (`"reload"`), or navigates local dev / same-origin routes (`"navigate"`). |
+| `spector_tabs` | Lists open tabs (`"list"`), switches active tab (`"select"`), reloads (`"reload"`), or navigates `http://`/`https://` routes (`"navigate"`) with SSRF/scheme guards. |
 | `spector_picker` | Retrieves `Alt + P` Blueprints + auto-forensics (`"get"`), opens the overlay (`"pick"`), snapshots a selector (`"snapshot"`), verifies Before vs After diffs (`"verify"`), or clears the queue (`"clear"`). |
 | `spector_diagnose` | Runs grouped layout/scroll/clipping forensics, WCAG 2.2 contrast & tiered touch targets, `sourceFile` mapping, optional design tokens (`includeTokens`), CDP CSS cascade, `colorSchemes` contrast matrix, session `delta`, and scoped runtime logs. |
-| `spector_capture_screenshot` | Captures element, page, single `viewport`, `mobile`/`tablet`/`desktop` `breakpoints`, and batch `colorSchemes` PNGs with optional overlay hiding and automatic viewport & media restoration. |
-| `spector_interact` | Triggers lightweight UI states (`click` including same-tab navigation, `hover`, `scrollTo`) with Playwright selector support and DOM candidate diagnostics on failure. |
+| `spector_capture_screenshot` | Captures element, page, single `viewport`, `mobile`/`tablet`/`desktop` `breakpoints`, and batch `colorSchemes` screenshots (`png`/`jpeg`/`webp`) with optional overlay hiding and automatic viewport & media restoration. |
+| `spector_interact` | Triggers lightweight UI states (`click` and `press` including same-tab navigation, `hover`, `fill`, `scrollTo`) with Playwright selector support and DOM candidate diagnostics on failure. |
 
 Full parameter contracts, engine invariants, and resource budgets live in **[docs/feature/README.md](docs/feature/README.md)**.
 

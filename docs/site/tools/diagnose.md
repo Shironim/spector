@@ -21,7 +21,7 @@ badge: Tool
 | `includeTokens` | `boolean` | `false` | Collect typography, color, border-radius, spacing, `:root` CSS variables, and `slopSignals` distributions. |
 | `cascadeProperties` | `string[]` | — | Custom CSS property list to inspect in `cssCascade` (defaults to Spector's core layout/visual property set). |
 | `runtimeScope` | `"current-document" \| "active-tab" \| "browser-session"` | `"active-tab"` | Isolate runtime logs to the current document navigation, the active tab, or all attached tabs. |
-| `detail` | `"compact" \| "full"` | `"compact"` | `"compact"` groups repetitive issues by normalized selector pattern; `"full"` returns ungrouped issue arrays. |
+| `detail` | `"compact" \| "full" \| "delta" \| "interactive"` | `"compact"` | `"compact"` groups repetitive issues by normalized selector pattern; `"full"` returns ungrouped issue arrays; `"delta"` returns only `summaryCounts`, `delta`, and compact `runtimeHealth`; `"interactive"` runs a fast-path scan returning up to `60` visible interactive elements with selectors. |
 | `viewport` | `"mobile" \| "tablet" \| "desktop"` | — | Emulate a single viewport preset for the primary diagnosis (restored afterward). |
 | `colorScheme` | `"light" \| "dark"` | — | Emulate `prefers-color-scheme` during diagnosis (restored afterward). |
 | `colorSchemes` | `("light" \| "dark")[]` | — | Audit multiple `prefers-color-scheme` themes in one call (overrides `colorScheme` and populates `themeAudits` for additional themes). |

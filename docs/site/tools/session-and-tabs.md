@@ -24,7 +24,7 @@ If Chrome cannot be found or launched, `spector_attach` returns `CHROME_CDP_UNAV
 
 ## `spector_tabs`
 
-Lists open Chrome tabs, switches the active target tab, reloads the active tab, or navigates to local/same-origin URLs.
+Lists open Chrome tabs, switches the active target tab, reloads the active tab, or navigates to `http://`/`https://` URLs.
 
 ### Parameters
 
@@ -51,14 +51,13 @@ When multiple `"select"` criteria are supplied simultaneously, Spector evaluates
 
 ### Allowed `navigate` destinations
 
-For read-safe navigation, `action: "navigate"` permits only `http:` and `https:` URLs whose host is one of:
+`action: "navigate"` permits public and local `http:` and `https:` URLs (as well as relative paths resolved against the active tab).
 
-- `localhost`
-- `127.0.0.1`
-- `::1` or `[::1]`
-- `*.localhost`
-- `*.test`
-- `*.local`
-- Same origin as the currently active tab
+To prevent SSRF and unsafe browser schemes, Spector always blocks:
 
-External origins or blocked schemes (such as `file:` or `javascript:`) return `NAVIGATION_DENIED`. If the selected tab is closed externally, operations return `TARGET_CHANGED`; list tabs and select an available target to recover.
+- Non-HTTP schemes (`file:`, `chrome:`, `chrome-extension:`, `javascript:`, `data:`, `about:`)
+- Cloud metadata endpoints (`169.254.169.254`, `169.254.170.2`, `100.100.100.200`, `metadata.google.internal`, `metadata.goog`, `fd00:ec2::254`)
+
+Set `SPECTOR_ALLOWED_ORIGINS` (comma-separated origins) to restrict navigation to an explicit allowlist. Blocked destinations return `NAVIGATION_DENIED`.
+
+After `waitUntil: "domcontentloaded"` navigation, Spector waits `300 ms` so immediate SPA/auth redirects settle before returning. If the selected tab is closed externally, operations return `TARGET_CHANGED`; list tabs and select an available target to recover.

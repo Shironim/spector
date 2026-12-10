@@ -11,7 +11,7 @@ badge: Reference
 | [`spector_picker`](/docs/tools/picker) | Capture design pins, snapshots, A/B comparisons, and before/after verification. |
 | [`spector_diagnose`](/docs/tools/diagnose) | Run layout, accessibility, CSS cascade, token, and runtime diagnostics. |
 | [`spector_capture_screenshot`](/docs/tools/screenshots-and-interaction) | Capture selector, viewport, full-page, responsive, and theme screenshots. |
-| [`spector_interact`](/docs/tools/screenshots-and-interaction) | Trigger simple click, hover, or scroll actions for visual inspection. |
+| [`spector_interact`](/docs/tools/screenshots-and-interaction) | Trigger lightweight click, hover, fill, press, or scroll actions for visual inspection. |
 
 ## Suggested review sequence
 
