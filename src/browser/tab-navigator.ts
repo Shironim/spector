@@ -265,6 +265,9 @@ export class TabNavigator {
           newPage,
           async () => {
             await newPage.goto(resolvedUrl, { waitUntil, timeout });
+            if (waitUntil === 'domcontentloaded') {
+              await new Promise(resolve => setTimeout(resolve, TIMEOUTS.SETTLING_DELAY_MS));
+            }
           },
           { allowNavigation: true, timeoutMs: timeout }
         );
@@ -289,6 +292,9 @@ export class TabNavigator {
       currentPage,
       async () => {
         await currentPage.goto(resolvedUrl, { waitUntil, timeout });
+        if (waitUntil === 'domcontentloaded') {
+          await new Promise(resolve => setTimeout(resolve, TIMEOUTS.SETTLING_DELAY_MS));
+        }
       },
       { allowNavigation: true, timeoutMs: timeout }
     );
