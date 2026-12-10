@@ -25,11 +25,11 @@ jobs:
             artifact: spector-linux-arm64
             target: bun-linux-arm64
             smoke: false
-          - os: macos-latest
+          - os: ubuntu-latest
             artifact: spector-darwin-arm64
             target: bun-darwin-arm64
-            smoke: true
-          - os: macos-latest
+            smoke: false
+          - os: ubuntu-latest
             artifact: spector-darwin-x64
             target: bun-darwin-x64
             smoke: false
