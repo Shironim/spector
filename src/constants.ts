@@ -1,4 +1,4 @@
-export const SPECTOR_VERSION = '1.2.0';
+export const SPECTOR_VERSION = '1.2.1';
 
 export const TIMEOUTS = {
   CDP_CONNECT_MS: 10000,
