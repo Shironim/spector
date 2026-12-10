@@ -452,7 +452,7 @@ export interface DesignTokenAuditReport {
   slopSignals: string[];
 }
 
-export type DiagnoseDetailMode = 'compact' | 'full';
+export type DiagnoseDetailMode = 'compact' | 'full' | 'delta' | 'interactive';
 export type DiagnoseRuntimeScope = 'current-document' | 'active-tab' | 'browser-session';
 
 export interface DiagnoseSummaryCounts {

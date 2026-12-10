@@ -31,7 +31,7 @@ export class RenderCapture {
 
   public async captureScreenshotBuffer(
     page: Page,
-    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number } = {}
+    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number; format?: 'png' | 'jpeg' | 'webp'; quality?: number } = {}
   ): Promise<Buffer> {
     return this.operations.run(page, () => this.captureProductScreenshot(page, options), { timeoutMs: options.timeoutMs });
   }
@@ -43,6 +43,8 @@ export class RenderCapture {
       fullPage?: boolean;
       clip?: { x: number; y: number; width: number; height: number };
       timeoutMs?: number;
+      format?: 'png' | 'jpeg' | 'webp';
+      quality?: number;
     } = {}
   ): Promise<Buffer> {
     const timeout = this.operations.remainingTime(options.timeoutMs ?? TIMEOUTS.SCREENSHOT_DEFAULT_MS);
@@ -91,8 +93,11 @@ export class RenderCapture {
       }
       try {
         // Playwright screenshots can restore cached viewport sizes over CDP breakpoint emulation.
+        const format = options.format ?? 'png';
+        const quality = format === 'png' ? undefined : Math.max(1, Math.min(100, Math.round(options.quality ?? 80)));
         const result = await cdp.send('Page.captureScreenshot', {
-          format: 'png',
+          format,
+          ...(quality !== undefined ? { quality } : {}),
           captureBeyondViewport: true,
           clip: { ...clip, scale: 1 }
         });

@@ -80,10 +80,10 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       .default('active-tab')
       .describe('Scope for consoleErrors and failedNetwork logs: "current-document" isolates to current navigation/documentId, "active-tab" (default) isolates to the selected tab, "browser-session" includes all attached tabs'),
     detail: z
-      .enum(['compact', 'full'])
+      .enum(['compact', 'full', 'delta', 'interactive'])
       .optional()
       .default('compact')
-      .describe('Output detail level: "compact" (default) groups repetitive issues by selector pattern & trims boilerplate; "full" returns raw ungrouped issue arrays'),
+      .describe('Output detail level: "compact" (default) groups repetitive issues; "full" returns raw arrays; "delta" returns only changes vs baseline (~85% smaller); "interactive" fast-scans visible buttons/links/inputs with selectors'),
     viewport: z
       .enum(['mobile', 'tablet', 'desktop'])
       .optional()
@@ -139,6 +139,59 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       const shouldClear = clearLogs ?? false;
       const scope: DiagnoseRuntimeScope = runtimeScope ?? 'active-tab';
       const detailMode: DiagnoseDetailMode = detail ?? 'compact';
+      if (detailMode === 'interactive') {
+        const interactive = await evaluateInPage(page, (rootSel?: string) => {
+          const root = rootSel ? document.querySelector(rootSel) : document;
+          if (!root) return { elements: [], totalMatched: 0, truncated: false };
+          const candidates = root.querySelectorAll('a[href], button, input, select, textarea, [role="button"], [role="link"], [role="tab"], [role="menuitem"]');
+          const elements: Array<Record<string, unknown>> = [];
+          let totalMatched = 0;
+          const MAX_ITEMS = 60;
+          for (const el of Array.from(candidates)) {
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) continue;
+            const cs = window.getComputedStyle(el);
+            if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue;
+            totalMatched++;
+            if (elements.length >= MAX_ITEMS) continue;
+            const tag = el.tagName.toLowerCase();
+            const id = el.id ? `#${el.id}` : '';
+            const name = el.getAttribute('name');
+            const type = el.getAttribute('type');
+            const href = el.getAttribute('href');
+            const role = el.getAttribute('role');
+            const ariaLabel = el.getAttribute('aria-label');
+            const placeholder = el.getAttribute('placeholder');
+            const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+            const selector = id
+              || (name ? `${tag}[name="${name}"]` : '')
+              || (ariaLabel ? `${tag}[aria-label="${ariaLabel}"]` : '')
+              || (href && href.length < 80 ? `a[href="${href}"]` : '')
+              || (type ? `${tag}[type="${type}"]` : tag);
+            elements.push({
+              tag,
+              selector,
+              ...(role ? { role } : {}),
+              ...(type ? { type } : {}),
+              ...(text ? { text } : {}),
+              ...(ariaLabel && !text ? { ariaLabel: ariaLabel.slice(0, 60) } : {}),
+              ...(placeholder ? { placeholder: placeholder.slice(0, 60) } : {}),
+              ...(href ? { href: href.slice(0, 100) } : {})
+            });
+          }
+          return { elements, totalMatched, truncated: totalMatched > MAX_ITEMS };
+        }, rootSelector);
+        const metadata = await manager.captureMetadata(page, rootSelector);
+        manager.assertTarget(page, operationUrl);
+        return enforceResponseBudget(jsonResponse({
+          detail: 'interactive',
+          url: operationUrl,
+          viewport: metadata.viewport,
+          totalMatched: interactive.totalMatched,
+          truncated: interactive.truncated,
+          elements: interactive.elements
+        }));
+      }
       const targetIdFilter = scope === 'browser-session' ? undefined : manager.targetId(page);
       const documentIdFilter = scope === 'current-document' ? manager.documentId(page) : undefined;
       const forensicsOptions = { rootSelector, maxElements };
@@ -313,9 +366,24 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
         ...(delta ? { delta_changed: delta.changed } : {}),
       });
 
-      const payload = detailMode === 'compact'
-        ? { ...compactDiagnoseReport(report), metadata }
-        : { ...report, metadata };
+      const payload = detailMode === 'delta'
+        ? {
+            detail: 'delta',
+            url: report.url,
+            viewport: report.viewport,
+            baselineAvailable: Boolean(delta),
+            summaryCounts,
+            ...(delta ? { delta } : { note: 'Baseline recorded. Call detail:"delta" again after edits to see only changes.' }),
+            runtimeHealth: {
+              scope,
+              consoleErrorsCount: summaryCounts.consoleErrors,
+              failedNetworkCount: summaryCounts.failedNetwork
+            },
+            metadata
+          }
+        : detailMode === 'compact'
+          ? { ...compactDiagnoseReport(report), metadata }
+          : { ...report, metadata };
 
       const response = enforceResponseBudget(jsonResponse(payload));
       manager.assertTarget(page, operationUrl);

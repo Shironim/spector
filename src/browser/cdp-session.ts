@@ -642,7 +642,7 @@ export class CdpSessionManager {
 
   public async captureScreenshotBuffer(
     page: Page,
-    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number } = {}
+    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number; format?: 'png' | 'jpeg' | 'webp'; quality?: number } = {}
   ): Promise<Buffer> {
     return this.renderer.captureScreenshotBuffer(page, options);
   }

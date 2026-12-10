@@ -59,7 +59,19 @@ export function registerInspectTools(
       .min(1000)
       .max(120000)
       .optional()
-      .describe('Optional screenshot capture timeout in milliseconds (default: 15000).')
+      .describe('Optional screenshot capture timeout in milliseconds (default: 15000).'),
+    format: z
+      .enum(['png', 'jpeg', 'webp'])
+      .optional()
+      .default('png')
+      .describe('Image encoding format: "png" (default, lossless), "webp" or "jpeg" (60-80% smaller payload for visual audits).'),
+    quality: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Optional compression quality (1-100, default 80) when format is "jpeg" or "webp".')
   };
 
   server.registerTool(
@@ -87,7 +99,11 @@ export function registerInspectTools(
       hideDevtoolsOverlays?: boolean;
       hideSelectors?: string[];
       timeoutMs?: number;
-    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors, timeoutMs }) => {
+      format?: 'png' | 'jpeg' | 'webp';
+      quality?: number;
+    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors, timeoutMs, format, quality }) => {
+      const imageFormat = format ?? 'png';
+      const mimeType = `image/${imageFormat}` as const;
       const page = await manager.ensurePage();
 
       const operationUrl = expectedUrl ?? manager.pageUrl(page);
@@ -113,7 +129,7 @@ export function registerInspectTools(
       const runCapture = async () => {
         if (resolvedThemes.length === 1 && !hasBreakpoints) {
           return await manager.withEmulatedMedia({ colorScheme: resolvedThemes[0], reducedMotion }, async () => {
-            const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs });
+            const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality });
             manager.assertTarget(page, operationUrl);
             const metadata = await manager.captureMetadata(page, selector);
             manager.assertTarget(page, operationUrl);
@@ -122,7 +138,7 @@ export function registerInspectTools(
                 {
                   type: 'image',
                   data: buffer.toString('base64'),
-                  mimeType: 'image/png'
+                  mimeType
                 },
                 {
                   type: 'text',
@@ -154,7 +170,7 @@ export function registerInspectTools(
                 let buffer: Buffer | undefined;
                 let errorCode: string | undefined;
                 try {
-                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs });
+                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality });
                 } catch (error) {
                   manager.assertTarget(page, operationUrl);
                   if (!(error instanceof SpectorError) || error.code !== 'ELEMENT_NOT_READY') throw error;
@@ -183,12 +199,12 @@ export function registerInspectTools(
                 contentBlocks.push({
                   type: 'image',
                   data: item.buffer.toString('base64'),
-                  mimeType: 'image/png'
+                  mimeType
                 });
               }
             } else {
               totalAttempts++;
-              const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage });
+              const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality });
               manager.assertTarget(page, operationUrl);
               const metadata = await manager.captureMetadata(page, selector);
               manager.assertTarget(page, operationUrl);
@@ -200,7 +216,7 @@ export function registerInspectTools(
               contentBlocks.push({
                 type: 'image',
                 data: buffer.toString('base64'),
-                mimeType: 'image/png'
+                mimeType
               });
             }
           }, page);
