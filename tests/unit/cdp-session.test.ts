@@ -256,14 +256,20 @@ describe('CdpSessionManager & TelemetryStore Invariants', () => {
       context: () => ({ newCDPSession: async () => cdp })
     } as any });
     await assert.rejects(manager.withBreakpointMetrics(['mobile'], async () => { throw new Error('runner failed'); }), (error: any) => {
-      assert.ok(error instanceof AggregateError);
-      assert.deepEqual(error.errors.map((cause: Error) => cause.message), ['runner failed', 'CDP restore failed']);
+      assert.ok(!(error instanceof AggregateError));
+      assert.equal(error.message, 'runner failed');
       return true;
     });
     assert.equal(detachCount, 1);
+    await assert.rejects(manager.withBreakpointMetrics(['mobile'], async () => 'ok'), (error: any) => {
+      assert.ok(error instanceof AggregateError);
+      assert.deepEqual(error.errors.map((cause: Error) => cause.message), ['CDP restore failed']);
+      return true;
+    });
+    assert.equal(detachCount, 2);
     failCleanup = false;
     assert.deepEqual(await manager.withBreakpointMetrics(['tablet'], async () => 'recovered'), ['recovered']);
-    assert.equal(detachCount, 2);
+    assert.equal(detachCount, 3);
   });
 
   it('uses authoritative CDP Target.getTargetInfo in listTabs/selectTab when Playwright mainFrame is hijacked by an OOPIF', async () => {
