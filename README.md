@@ -87,7 +87,7 @@ args = ["serve"]
 
 If you use the npm package without a global install (also printed by `spector init`), replace `"spector"` with `"npx"` and `["-y", "@dimassetoid/spector", "serve"]`.
 
-Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). Start Chrome with `--remote-debugging-port=9222`, pass `cdpUrl: "auto"` (isolated per-window ephemeral port/profile) or `cdpUrl: "shared"` / `SPECTOR_SHARED_CHROME=1` (1 shared Chromium daemon with an isolated `BrowserContext` per window), and manage updates/telemetry via `spector stats` and `spector update`.
+Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). Launch a ready Chrome CDP session with `spector live [url]` (or start Chrome with `--remote-debugging-port=9222`), pass `cdpUrl: "auto"` (isolated per-window ephemeral port/profile) or `cdpUrl: "shared"` / `SPECTOR_SHARED_CHROME=1` (1 shared Chromium daemon with an isolated `BrowserContext` per window), and manage updates/telemetry via `spector stats` and `spector update`.
 
 ---
 

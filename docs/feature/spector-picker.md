@@ -18,8 +18,9 @@ Source: [src/tools/picker.ts](../../src/tools/picker.ts), [src/browser/overlay-s
 | `selector` | `string` | — | `snapshot` | Required target CSS selector to baseline programmatically (e.g. `"main"`, `"#pricing-card"`). |
 | `note` | `string` | — | `snapshot` | Optional annotation attached to a programmatic snapshot. |
 | `pinId` | `string` | — | `verify` | Optional pin ID to verify (defaults to latest `target` -> `single` -> latest element pin). |
+| `verifyAll` | `boolean` | `false` | `verify` | Verifies all cached/baseline element pins across their respective tabs and returns a batch report. |
 | `includeScreenshot` | `boolean` | `true` (`false` for `snapshot`) | `get`, `pick`, `snapshot`, `verify` | Include cropped PNG screenshot(s). Set `false` for smaller responses without losing metadata. |
-| `clearAfterRead` | `boolean` | `false` | `get` | Consumes returned pins from `PinStore` only after response budget validation succeeds. |
+| `clearAfterRead` | `boolean` | `true` | `get` | Consumes returned pins from `PinStore` active queue (archiving them into `verificationBaseline` for `verify`) only after response budget validation succeeds. |
 | `includeHoverState` | `boolean` | `false` | `get`, `pick`, `snapshot` | Forces `:hover` via CDP `CSS.forcePseudoState` to capture hover deltas & transitions. |
 | `includeFocusState` | `boolean` | `false` | `get` | Enriches active-tab pin with `:focus-visible` pseudo-state delta via CDP. |
 | `timeoutMs` | `number` | `30000` | `pick` | Wait timeout (`TIMEOUTS.PICKER_HOTKEY_DEFAULT_MS`) for developer click/drag. |
@@ -41,9 +42,10 @@ Each element or region pin includes:
 When both **Reference (B)** (e.g. on a reference website tab) and **Target (A)** (on the local project tab) are pinned, `spector_picker({ action: "get" })` returns both pins plus a computed `comparison` diff (`dimensionDelta`, `styleDiffs`, `hoverDiffs`).
 
 ### Before/After Pin Verification (`verify`)
-Re-evaluates a cached element pin (skipping `region` pins) against live DOM/CDP state and returns `PinVerificationReport`:
-- **`status: "verified"`:** Reports `changed`, `rectDelta` (`xDiff`, `yDiff`, `widthDiff`, `heightDiff`, `before`, `after`), `styleChanges`, `forensicsDelta` (`resolvedIssues`, `remainingIssues`, `newIssues`), `afterForensics`, and an optional cropped PNG.
-- **`status: "element_not_found"`:** Returned when the pinned selector no longer matches in the active document (`changed: true`).
+Re-evaluates cached/baseline element pin(s) (skipping `region` pins) against live DOM/CDP state on each pin's own `targetId` tab and returns `PinVerificationReport` (or `verified_batch` when `verifyAll: true`):
+- **`status: "verified"`:** Reports `changed`, `rectDelta` (`xDiff`, `yDiff`, `widthDiff`, `heightDiff`, `before`, `after`), `styleChanges`, `forensicsDelta` (`resolvedIssues`, `remainingIssues`, `newIssues`), `afterForensics`, tab metadata (`targetId`, `tabUrl`, `tabTitle`), and an optional cropped PNG.
+- **`status: "element_not_found"`:** Returned when the pinned selector no longer matches in the target tab (`changed: true`).
+- **`status: "tab_closed"`:** Returned when the pin's original `targetId` tab has been closed (`changed: false`), without aborting verification of other tabs in a `verifyAll` batch.
 
 ### Live Enrichment & Staleness
 - **Enrichment Statuses:** Requested `:hover` / `:focus-visible` enrichment reports `captured`, `failed`, `stale`, or `unavailable` without mutating the stored snapshot.
