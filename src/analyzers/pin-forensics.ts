@@ -21,12 +21,13 @@ export function summarizeCascadeOverrides(
 ): PinForensicsSummary['overriddenCss'] {
   const overriddenCss: NonNullable<PinForensicsSummary['overriddenCss']> = {};
   for (const [prop, entry] of Object.entries(cascade.properties)) {
-    if (!entry.overridden || entry.overridden.length === 0) continue;
+    const topOverridden = entry.overridden?.[0];
+    if (!entry.overridden || !topOverridden) continue;
     overriddenCss[prop] = {
       winningValue: entry.winningValue,
       winningSource: entry.winningSource,
       overriddenCount: entry.overridden.length,
-      topOverridden: entry.overridden[0]
+      topOverridden
     };
   }
   return Object.keys(overriddenCss).length > 0 ? overriddenCss : undefined;

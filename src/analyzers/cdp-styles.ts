@@ -142,7 +142,7 @@ export async function extractPseudoStateDelta(
   for (const prop of PSEUDO_TRACKED_PROPS) {
     const before = baseline.values[prop];
     const after = afterSnapshot.values[prop];
-    if (before !== after) {
+    if (before !== undefined && after !== undefined && before !== after) {
       changes[prop] = { normal: before, active: after };
     }
   }
@@ -322,6 +322,7 @@ function rankDeclarationsByProperty(
     });
 
     const winner = sorted[0];
+    if (!winner) continue;
     const computedValue = computedValues?.get(propName);
     if (/^(revert|revert-layer)\s*(?:!important)?$/i.test(winner.value.trim())) {
       resultProps[propName] = {

@@ -173,4 +173,170 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
       await server.close();
     }
   });
+
+  test('PinStore tracks cross-tab queue summary, preserves single pin on append, and archives baseline on consume', () => {
+    const store = new PinStore();
+    store.add({
+      id: 'p-tab-a',
+      role: 'single',
+      pinMode: 'element',
+      selector: '#header',
+      targetId: 'tab-a',
+      tabUrl: 'http://localhost:3000/a',
+      status: 'selected'
+    });
+
+    expect(store.getQueueSummary('tab-b')).toEqual({
+      total: 1,
+      currentTab: 0,
+      otherTabs: 1,
+      maxPins: 10
+    });
+
+    // Appending with role 'pin' from Tab B preserves the prior 'single' pin from Tab A.
+    store.add({
+      id: 'p-tab-b',
+      role: 'pin',
+      pinMode: 'element',
+      selector: '#footer',
+      targetId: 'tab-b',
+      tabUrl: 'http://localhost:3000/b',
+      status: 'selected'
+    });
+
+    expect(store.getQueueSummary('tab-b')).toEqual({
+      total: 2,
+      currentTab: 1,
+      otherTabs: 1,
+      maxPins: 10
+    });
+
+    const delivered = store.getPins(false, false);
+    expect(delivered?.pins.map(p => p.id)).toEqual(['p-tab-a', 'p-tab-b']);
+
+    // Consuming empties active queue but archives into verificationBaseline.
+    store.consume(delivered!.pins);
+    expect(store.isEmpty()).toBe(true);
+    expect(store.getQueueSummary('tab-b').total).toBe(0);
+    expect(store.listForVerify().map(p => p.id)).toEqual(['p-tab-a', 'p-tab-b']);
+    expect(store.findForVerify('p-tab-a')?.targetId).toBe('tab-a');
+
+    // Overlay clear (includeBaseline: false) preserves verificationBaseline; tool clear removes both.
+    expect(store.clear({ includeBaseline: false })).toBe(0);
+    expect(store.listForVerify().length).toBe(2);
+    store.clear({ includeBaseline: true });
+    expect(store.listForVerify().length).toBe(0);
+  });
+
+  test('OVERLAY_ENGINE_SCRIPT exposes v6 cross-tab queue bridge and Add & Send promotion', async () => {
+    const { OVERLAY_ENGINE_SCRIPT } = await import('../../src/browser/overlay-script.js');
+    expect(OVERLAY_ENGINE_SCRIPT).toContain('__version: 6');
+    expect(OVERLAY_ENGINE_SCRIPT).toContain('__spector_get_queue_summary');
+    expect(OVERLAY_ENGINE_SCRIPT).toContain('__spector_clear_queue');
+    expect(OVERLAY_ENGINE_SCRIPT).toContain('Add & Send');
+  });
+
+  test('spector_picker get auto-clears active queue and verifyAll audits across tabs including tab_closed', async () => {
+    const manager = new CdpSessionManager();
+    let tabBClosed = false;
+
+    const makeFakePage = (url: string, width: number, isClosedFn: () => boolean) => ({
+      isClosed: isClosedFn,
+      url: () => url,
+      on: () => {},
+      off: () => {},
+      evaluate: async () => ({
+        rect: { x: 0, y: 0, width, height: 48 },
+        computedStyles: { padding: '12px' }
+      }),
+      context: () => ({
+        newCDPSession: async () => ({
+          send: async () => ({ root: { nodeId: 1 }, nodeId: 0 }),
+          detach: async () => {}
+        })
+      })
+    });
+
+    const pageA = makeFakePage('http://localhost:3000/page-a', 240, () => false);
+    const pageB = makeFakePage('http://localhost:3000/page-b', 320, () => tabBClosed);
+
+    (manager as any).page = pageA;
+    (manager as any).context = { pages: () => [pageA, pageB] };
+    (manager as any).isAttached = () => true;
+    const targetIdA = manager.targetId(pageA as any);
+    const targetIdB = manager.targetId(pageB as any);
+
+    manager.pins.add({
+      id: 'pin-a',
+      role: 'pin',
+      pinMode: 'element',
+      selector: '#card-a',
+      targetId: targetIdA,
+      tabUrl: 'http://localhost:3000/page-a',
+      tabTitle: 'Page A',
+      status: 'selected',
+      rect: { x: 0, y: 0, width: 200, height: 48 },
+      computedStyles: { padding: '8px' }
+    });
+    manager.pins.add({
+      id: 'pin-b',
+      role: 'pin',
+      pinMode: 'element',
+      selector: '#card-b',
+      targetId: targetIdB,
+      tabUrl: 'http://localhost:3000/page-b',
+      tabTitle: 'Page B',
+      status: 'selected',
+      rect: { x: 0, y: 0, width: 300, height: 48 },
+      computedStyles: { padding: '8px' }
+    });
+
+    const server = createSpectorServer(manager);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '0.0.1' });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      // Default get auto-clears active queue and archives baseline.
+      const getRes = await client.callTool({
+        name: 'spector_picker',
+        arguments: { action: 'get', includeScreenshot: false }
+      });
+      expect(getRes.isError).not.toBe(true);
+      const getPayload = JSON.parse((getRes.content as Array<{ text: string }>)[0].text);
+      expect(getPayload.mode).toBe('multi-pin');
+      expect(getPayload.count).toBe(2);
+      expect(manager.pins.isEmpty()).toBe(true);
+
+      // verifyAll audits both tabs from verificationBaseline even after active queue is empty.
+      const verifyAllRes = await client.callTool({
+        name: 'spector_picker',
+        arguments: { action: 'verify', verifyAll: true, includeScreenshot: false }
+      });
+      expect(verifyAllRes.isError).not.toBe(true);
+      const batch = JSON.parse((verifyAllRes.content as Array<{ text: string }>)[0].text);
+      expect(batch.status).toBe('verified_batch');
+      expect(batch.count).toBe(2);
+      expect(batch.results[0].status).toBe('verified');
+      expect(batch.results[0].tabUrl).toBe('http://localhost:3000/page-a');
+      expect(batch.results[0].rectDelta.widthDiff).toBe(40);
+      expect(batch.results[1].status).toBe('verified');
+      expect(batch.results[1].tabUrl).toBe('http://localhost:3000/page-b');
+      expect(batch.results[1].rectDelta.widthDiff).toBe(20);
+
+      // Closing Tab B reports tab_closed for pin-b without aborting pin-a.
+      tabBClosed = true;
+      const partialRes = await client.callTool({
+        name: 'spector_picker',
+        arguments: { action: 'verify', verifyAll: true, includeScreenshot: false }
+      });
+      const partialBatch = JSON.parse((partialRes.content as Array<{ text: string }>)[0].text);
+      expect(partialBatch.results[0].status).toBe('verified');
+      expect(partialBatch.results[1].status).toBe('tab_closed');
+      expect(partialBatch.results[1].changed).toBe(false);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

@@ -14,6 +14,7 @@ import { registerInspectTools } from './tools/inspect.js';
 import { registerDiagnoseTool } from './tools/diagnose.js';
 import { registerInteractTool } from './tools/interact.js';
 import { handleInitCommand, handleHelpCommand, parseSpectorHarnesses, type SpectorHarness } from './cli/init.js';
+import { formatLiveCommandText, handleLiveCommand, parseLiveCommandOptions } from './cli/live.js';
 import { handleSpectorUpdate } from './cli/update.js';
 import { formatSpectorStatsText, SpectorTelemetryStore } from './utils/telemetry-file.js';
 import { registerSpectorPrompts, SPECTOR_INSTRUCTIONS } from './prompts.js';
@@ -46,13 +47,39 @@ async function main() {
   const command = args[0];
   const options = args.slice(1);
 
-  const knownCommands = ['serve', 'init', 'update', 'stats'];
+  const knownCommands = ['serve', 'live', 'init', 'update', 'stats'];
   const help = ['--help', '-h'];
   const version = ['--version', '-v'];
 
   if (command !== undefined && ![...knownCommands, ...help, ...version].includes(command)) {
     console.error(`[spector] Unknown command or option: ${args.join(' ')}. Run spector --help for usage.`);
     process.exit(1);
+  }
+
+  if (command === 'live') {
+    let parsed: ReturnType<typeof parseLiveCommandOptions>;
+    try {
+      parsed = parseLiveCommandOptions(options);
+    } catch (err) {
+      console.error(`[spector] ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+    if ('help' in parsed) {
+      handleHelpCommand();
+      return;
+    }
+    try {
+      const result = await handleLiveCommand(parsed);
+      if (parsed.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(formatLiveCommandText(result));
+      }
+      process.exit(0);
+    } catch (err) {
+      console.error(`[spector] ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
   }
 
   if (command === 'update') {
@@ -161,10 +188,11 @@ async function main() {
     process.exit(0);
   }
 
-  const helpRequested = options.length === 1 && help.includes(options[0]);
+  const firstOpt = options[0];
+  const helpRequested = options.length === 1 && firstOpt !== undefined && help.includes(firstOpt);
   const invalidExtraArgs =
-    (help.includes(command) && options.length > 0) ||
-    (version.includes(command) && options.length > 0) ||
+    (command !== undefined && help.includes(command) && options.length > 0) ||
+    (command !== undefined && version.includes(command) && options.length > 0) ||
     (options.length > 0 && !helpRequested);
 
   if (invalidExtraArgs) {
@@ -172,12 +200,12 @@ async function main() {
     process.exit(1);
   }
 
-  if (help.includes(command) || helpRequested) {
+  if ((command !== undefined && help.includes(command)) || helpRequested) {
     handleHelpCommand();
     return;
   }
 
-  if (version.includes(command)) {
+  if (command !== undefined && version.includes(command)) {
     console.log(SPECTOR_VERSION);
     process.exit(0);
   }

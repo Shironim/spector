@@ -238,6 +238,17 @@ export class RenderCapture {
       return await runner();
     }
 
+    const UNSAFE_CSS_SELECTOR_RE = /[{}\r\n]|<\/style/i;
+    for (const selector of cleaned) {
+      if (UNSAFE_CSS_SELECTOR_RE.test(selector)) {
+        throw new SpectorError(
+          'INVALID_TOOL_INPUT',
+          `Invalid CSS selector in hideSelectors: "${selector}".`,
+          'Selectors must not contain "{", "}", newlines, or "</style".'
+        );
+      }
+    }
+
     const cssText = cleaned
       .map(s => `${escapeTailwindSelector(s)} { visibility: hidden !important; pointer-events: none !important; }`)
       .join('\n');

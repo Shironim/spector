@@ -240,11 +240,16 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
               };
             });
           }, page);
-          themeAudits.push(themeResult);
+          if (themeResult) {
+            themeAudits.push(themeResult);
+          }
         }
       }
 
       const { primary, primaryViewportDims, breakpointAudits } = primaryRun;
+      if (!primary) {
+        throw new Error('Primary diagnose run returned no results.');
+      }
       manager.assertTarget(page, operationUrl);
       const metadata = await manager.captureMetadata(page, selector);
       manager.assertTarget(page, operationUrl);

@@ -15,10 +15,11 @@ function stripImageForJson(pin: PickedElementInfo) {
 function buildPickedResponse(pins: PickedElementInfo[], comparison?: unknown, includeScreenshot = true): { content: McpToolContent[] } {
   const contentBlocks: McpToolContent[] = [];
 
-  if (pins.length === 1) {
+  const singlePin = pins.length === 1 ? pins[0] : undefined;
+  if (singlePin) {
     contentBlocks.push({
       type: 'text',
-      text: JSON.stringify(stripImageForJson(pins[0]), null, 2)
+      text: JSON.stringify(stripImageForJson(singlePin), null, 2)
     });
   } else {
     contentBlocks.push({
@@ -69,6 +70,11 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       .string()
       .optional()
       .describe('Optional pin ID to verify when action is "verify" (defaults to latest Target/Single element pin)'),
+    verifyAll: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe('Verify all cached/baseline element pins across their respective tabs when action is "verify" (default: false)'),
     includeScreenshot: z
       .boolean()
       .optional()
@@ -76,8 +82,8 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
     clearAfterRead: z
       .boolean()
       .optional()
-      .default(false)
-      .describe('Clear cached pin(s) after reading when action is "get" (default: false)'),
+      .default(true)
+      .describe('Clear active pin queue after reading when action is "get" (default: true; archived to verificationBaseline for action: "verify")'),
     includeHoverState: z
       .boolean()
       .optional()
@@ -128,6 +134,7 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       selector?: string;
       note?: string;
       pinId?: string;
+      verifyAll?: boolean;
       includeScreenshot?: boolean;
       clearAfterRead?: boolean;
       includeHoverState?: boolean;
@@ -141,6 +148,7 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       selector,
       note,
       pinId,
+      verifyAll,
       includeScreenshot,
       clearAfterRead,
       includeHoverState,
@@ -151,7 +159,7 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       selectionMode
     }) => {
       if (action === 'clear') {
-        const cleared = manager.clearPins();
+        const cleared = manager.clearPins({ includeBaseline: true });
         return envelopeResponse(true, `Cleared ${cleared} pinned item(s) from Spector queue.`, { cleared });
       }
 
@@ -174,6 +182,38 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       }
 
       if (action === 'verify') {
+        if (verifyAll) {
+          const verifiedBatch = await manager.verifyAllPins({
+            includeScreenshot: includeScreenshot ?? true
+          });
+          const content: McpToolContent[] = [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  status: 'verified_batch',
+                  count: verifiedBatch.length,
+                  results: verifiedBatch.map(item => item.report)
+                },
+                null,
+                2
+              )
+            }
+          ];
+          if (includeScreenshot !== false) {
+            for (const item of verifiedBatch) {
+              if (item.screenshotBase64) {
+                content.push({
+                  type: 'image',
+                  data: item.screenshotBase64,
+                  mimeType: 'image/png'
+                });
+              }
+            }
+          }
+          return enforceResponseBudget({ content });
+        }
+
         const verified = await manager.verifyPin({
           pinId,
           includeScreenshot: includeScreenshot ?? true
@@ -247,7 +287,7 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       }
 
       const response = enforceResponseBudget(buildPickedResponse(result.pins, result.comparison, includeScreenshot ?? true));
-      if (clearAfterRead) manager.pins.consume(result.pins);
+      if (clearAfterRead !== false) manager.pins.consume(result.pins);
       return response;
     })
   );

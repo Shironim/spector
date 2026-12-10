@@ -1,7 +1,6 @@
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Page, type Request } from 'playwright-core';
 import type {
   ActiveTabInfo,
-  BoundingRect,
   ComparisonDiff,
   PickedElementInfo,
   PinRole,
@@ -15,74 +14,20 @@ import { TelemetryStore } from './telemetry-store.js';
 import { PinStore } from './pin-store.js';
 import { DiagnoseBaselineStore } from './diagnose-baseline.js';
 import { extractCdpPort, launchChromeForCdp, resolveIsolatedCdpUrl, resolveSharedCdpUrl, validateCdpEndpoint } from './chrome-launcher.js';
-import { HOTKEY_BINDING_SCRIPT, OVERLAY_ENGINE_SCRIPT } from './overlay-script.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
 import { BrowserOperationEngine } from './operation-engine.js';
 import { DocumentRegistry } from './document-registry.js';
 import { RenderCapture } from './render-capture.js';
-import { parsePickerPayload, type BrowserPickedPin } from './picker-payload.js';
 import { PickerEvidence } from './picker-evidence.js';
+import { TabNavigator, validateNavigationUrl } from './tab-navigator.js';
+import { PickerCoordinator } from './picker-coordinator.js';
 import { evaluateInPage, getCdpTargetInfo, setMainFrameCorrupted } from '../utils/cdp.js';
-import { escapeTailwindSelector } from '../utils/selector.js';
-import { BLUEPRINT_LIMITS, IN_BROWSER_BLUEPRINT_EXTRACTOR_FN } from '../analyzers/design-blueprint.js';
-import { collectPinForensics, computePinVerificationDiff } from '../analyzers/pin-forensics.js';
 
 export { validateCdpEndpoint, extractCdpPort } from './chrome-launcher.js';
+export { validateNavigationUrl } from './tab-navigator.js';
 
 const DEFAULT_CDP_URL = 'http://localhost:9222';
-
-interface PageTabEntry {
-  page: Page;
-  targetId: string;
-  title: string;
-  url: string;
-}
-
-type TabMatcher = {
-  key: keyof TabSelectCriteria;
-  matches: (criteria: TabSelectCriteria, tabs: PageTabEntry[]) => Promise<PageTabEntry | undefined>;
-};
-
-const TAB_MATCHERS: ReadonlyArray<TabMatcher> = [
-  {
-    key: 'index',
-    matches: async (criteria, tabs) => {
-      const idx = criteria.index!;
-      if (idx < 0 || idx >= tabs.length) {
-        throw new SpectorError('TAB_NOT_FOUND', `Tab index ${idx} is out of bounds (0-${tabs.length - 1}).`);
-      }
-      return tabs[idx];
-    }
-  },
-  {
-    key: 'url',
-    matches: async (criteria, tabs) => {
-      const rawQuery = criteria.url!.trim();
-      if (!rawQuery) return undefined;
-      if (rawQuery.includes('*')) {
-        const collapsed = rawQuery.replace(/\*+/g, '*');
-        const escaped = collapsed.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-        const globRe = new RegExp(escaped, 'i');
-        return tabs.find(t => globRe.test(t.url));
-      }
-      const needle = rawQuery.toLowerCase();
-      return tabs.find(t => t.url.toLowerCase().includes(needle));
-    }
-  },
-  {
-    key: 'title',
-    matches: async (criteria, tabs) => {
-      const titleQuery = criteria.title!.trim().toLowerCase();
-      if (!titleQuery) return undefined;
-      return tabs.find(t => t.title.toLowerCase().includes(titleQuery));
-    }
-  },
-  {
-    key: 'latest',
-    matches: async (_criteria, tabs) => tabs[tabs.length - 1]
-  }
-];
 
 function serializeQueue<T>(tail: Promise<unknown>, fn: () => Promise<T>): { next: Promise<T>; updatedTail: Promise<unknown> } {
   const next = tail.then(fn, fn);
@@ -98,62 +43,6 @@ export function evidenceUrl(raw: string): string {
     if (url.hash) url.hash = '[REDACTED]';
     return url.toString();
   } catch { return '[UNAVAILABLE]'; }
-}
-
-export function validateNavigationUrl(rawUrl: string, currentUrl?: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) {
-    throw new SpectorError('INVALID_TOOL_INPUT', 'url is required when action is "navigate".');
-  }
-
-  let base: string | undefined;
-  let currentParsed: URL | undefined;
-  if (currentUrl) {
-    try {
-      const candidate = new URL(currentUrl);
-      if (candidate.protocol === 'http:' || candidate.protocol === 'https:') {
-        base = candidate.toString();
-        currentParsed = candidate;
-      }
-    } catch {
-      // Ignore non-parseable currentUrl.
-    }
-  }
-
-  let parsed: URL;
-  try {
-    parsed = base ? new URL(trimmed, base) : new URL(trimmed);
-  } catch {
-    throw new SpectorError('INVALID_TOOL_INPUT', `Invalid navigation URL "${rawUrl}".`);
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new SpectorError(
-      'NAVIGATION_DENIED',
-      `Protocol "${parsed.protocol}" is not allowed for spector_tabs navigation.`
-    );
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  const isLocalDevHost =
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host === '[::1]' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.test') ||
-    host.endsWith('.local');
-
-  const isSameOrigin = Boolean(currentParsed && parsed.origin === currentParsed.origin);
-
-  if (!isLocalDevHost && !isSameOrigin) {
-    throw new SpectorError(
-      'NAVIGATION_DENIED',
-      `Navigation to external origin "${parsed.origin}" is blocked (allowed: localhost/local dev hosts or same-origin as active tab).`
-    );
-  }
-
-  return parsed.toString();
 }
 
 export class CdpSessionManager {
@@ -175,6 +64,7 @@ export class CdpSessionManager {
   private requestStartTimes = new WeakMap<Request, number>();
   private attachedPages = new WeakSet<Page>();
   private watchedPages = new WeakSet<Page>();
+  private watchedPageHandlers = new WeakMap<Page, (...args: any[]) => void>();
   private closeListenersRegistered = new WeakSet<Page>();
   private pageListeners = new Map<Page, Array<{ event: string; listener: (...args: any[]) => void }>>();
   private contextPageListener: ((page: Page) => void) | null = null;
@@ -185,7 +75,7 @@ export class CdpSessionManager {
   private nextTargetId = 0;
   private readonly documents = new DocumentRegistry();
   private readonly operations = new BrowserOperationEngine(
-    (page, url, navigated) => this.assertTarget(page, url, navigated),
+    (page, url, navigated, allowBackgroundTab) => this.assertTarget(page, url, navigated, allowBackgroundTab),
     page => this.pageUrl(page)
   );
   private readonly renderer = new RenderCapture(
@@ -202,6 +92,33 @@ export class CdpSessionManager {
     limit => this.operations.remainingTime(limit),
     page => this.pageUrl(page)
   );
+  private readonly tabNavigator = new TabNavigator({
+    ensurePage: () => this.ensurePage(),
+    ensureContext: () => this.ensureContext(),
+    getActivePage: () => this.page,
+    setActivePage: page => { this.page = page; },
+    pageUrl: page => this.pageUrl(page),
+    targetId: page => this.targetId(page),
+    resolvePageInfo: page => this.resolvePageInfo(page),
+    setupPageListeners: page => this.setupPageListeners(page),
+    operations: this.operations,
+    telemetry: this.telemetry
+  });
+  private readonly pickerCoordinator = new PickerCoordinator({
+    ensurePage: () => this.ensurePage(),
+    getActivePage: () => this.page,
+    setActivePage: page => { this.page = page; },
+    getContext: () => this.context,
+    isPageTracked: page => this.pageListeners.has(page),
+    targetId: page => this.targetId(page),
+    pageUrl: page => this.pageUrl(page),
+    assertTarget: (page, url, changed, allowBackgroundTab) => this.assertTarget(page, url, changed, allowBackgroundTab),
+    documents: this.documents,
+    operations: this.operations,
+    renderer: this.renderer,
+    evidence: this.evidence,
+    pins: this.pins
+  });
 
   public remainingTime(localLimit: number): number {
     return this.operations.remainingTime(localLimit);
@@ -256,31 +173,10 @@ export class CdpSessionManager {
     };
   }
 
-  private async getPageTabs(context: BrowserContext): Promise<PageTabEntry[]> {
-    const pages = context.pages();
-    const tabs: PageTabEntry[] = [];
-    for (const p of pages) {
-      if (p.isClosed()) continue;
-      try {
-        const info = await this.resolvePageInfo(p);
-        if (info.type !== 'page') continue;
-        tabs.push({
-          page: p,
-          targetId: info.targetId,
-          title: info.title,
-          url: info.url
-        });
-      } catch {
-        // Tab closed while iterating open contexts.
-      }
-    }
-    return tabs;
-  }
-
-  public assertTarget(page: Page, expectedUrl: string, documentChanged = false): void {
+  public assertTarget(page: Page, expectedUrl: string, documentChanged = false, allowBackgroundTab = false): void {
     this.operations.throwIfExpired();
     const currentUrl = this.pageUrl(page);
-    if (documentChanged || page.isClosed() || this.page !== page || currentUrl !== expectedUrl) {
+    if (documentChanged || page.isClosed() || (!allowBackgroundTab && this.page !== page) || currentUrl !== expectedUrl) {
       throw new SpectorError('TARGET_CHANGED', 'Selected target changed during operation.', undefined, {
         details: { documentChanged, urlChanged: !page.isClosed() && currentUrl !== expectedUrl, expected: { targetId: this.targetId(page), url: evidenceUrl(expectedUrl) },
           actual: this.page && !this.page.isClosed() ? { targetId: this.targetId(this.page), url: evidenceUrl(this.pageUrl(this.page)) } : null }
@@ -474,15 +370,17 @@ export class CdpSessionManager {
       };
       this.context.on('page', this.contextPageListener);
 
-      const tabs = await this.getPageTabs(this.context);
+      const tabs = await this.tabNavigator.getPageTabs(this.context);
+      let selectedPage: Page;
       if (tabs.length === 0) {
         const fallbackPages = this.context.pages().filter(p => !p.isClosed());
-        this.page = fallbackPages.length === 0
-          ? await this.context.newPage()
-          : (autoSelectActiveTab ? fallbackPages[fallbackPages.length - 1] : fallbackPages[0]);
+        const chosen = autoSelectActiveTab ? fallbackPages[fallbackPages.length - 1] : fallbackPages[0];
+        selectedPage = chosen ?? await this.context.newPage();
       } else {
-        this.page = (autoSelectActiveTab ? tabs[tabs.length - 1] : tabs[0]).page;
+        const chosenTab = autoSelectActiveTab ? tabs[tabs.length - 1] : tabs[0];
+        selectedPage = chosenTab ? chosenTab.page : await this.context.newPage();
       }
+      this.page = selectedPage;
 
       for (const p of this.context.pages()) {
         if (!p.isClosed()) {
@@ -490,11 +388,11 @@ export class CdpSessionManager {
         }
       }
 
-      const activeInfo = await this.resolvePageInfo(this.page);
+      const activeInfo = await this.resolvePageInfo(selectedPage);
       return {
         title: activeInfo.title,
         url: activeInfo.url,
-        viewport: this.page.viewportSize()
+        viewport: selectedPage.viewportSize()
       };
     } catch (error: unknown) {
       if (error instanceof SpectorError) throw error;
@@ -586,14 +484,28 @@ export class CdpSessionManager {
       if (currentUrl.startsWith('chrome://') || currentUrl.startsWith('chrome-extension://')) {
         if (!this.watchedPages.has(page)) {
           this.watchedPages.add(page);
-          this.listenPage(page, 'framenavigated', () => {
+          const onFrameNavigated = () => {
             void this.setupPageListeners(page);
-          });
+          };
+          this.watchedPageHandlers.set(page, onFrameNavigated);
+          this.listenPage(page, 'framenavigated', onFrameNavigated);
         }
         return Promise.resolve();
       }
     } catch {
       // Page URL unavailable mid-navigation; proceed with attachment attempt.
+    }
+
+    const watchedHandler = this.watchedPageHandlers.get(page);
+    if (watchedHandler) {
+      this.watchedPageHandlers.delete(page);
+      this.watchedPages.delete(page);
+      page.off('framenavigated', watchedHandler);
+      const tracked = this.pageListeners.get(page);
+      if (tracked) {
+        const idx = tracked.findIndex(entry => entry.event === 'framenavigated' && entry.listener === watchedHandler);
+        if (idx >= 0) tracked.splice(idx, 1);
+      }
     }
 
     if (this.attachedPages.has(page)) {
@@ -610,7 +522,7 @@ export class CdpSessionManager {
       }
     });
 
-    const hotkeySetup = this.setupHotkeyPicker(page)
+    const hotkeySetup = this.pickerCoordinator.setupHotkeyPicker(page)
       .catch(() => {})
       .finally(() => {
         this.pendingPageSetups.delete(hotkeySetup);
@@ -703,54 +615,11 @@ export class CdpSessionManager {
   }
 
   public async listTabs(): Promise<TabInfo[]> {
-    const context = await this.ensureContext();
-    const tabs = await this.getPageTabs(context);
-    return tabs.map((t, index) => ({
-      targetId: t.targetId,
-      index,
-      title: t.title,
-      url: t.url,
-      isActive: t.page === this.page
-    }));
+    return this.tabNavigator.listTabs();
   }
 
   public async selectTab(criteria: TabSelectCriteria): Promise<ActiveTabInfo> {
-    const context = await this.ensureContext();
-    const tabs = await this.getPageTabs(context);
-    if (tabs.length === 0) {
-      throw new SpectorError('TAB_NOT_FOUND', 'No open tabs found in the browser.');
-    }
-
-    const activeMatchers = TAB_MATCHERS.filter(m =>
-      m.key === 'latest' ? criteria.latest === true : criteria[m.key] !== undefined
-    );
-    if (activeMatchers.length === 0) {
-      throw new SpectorError('INVALID_TOOL_INPUT', 'Provide at least one tab criterion: index, url, title, or latest: true.');
-    }
-
-    let warning: string | undefined;
-    if (activeMatchers.length > 1) {
-      const names = activeMatchers.map(m => m.key);
-      warning = `Multiple tab selection criteria provided (${names.join(', ')}). Evaluated by priority order: ${names[0]} took precedence.`;
-      logger.warn('select_tab_multi_criteria', { provided: names, selectedBy: names[0] });
-    }
-
-    const targetTab = await activeMatchers[0].matches(criteria, tabs);
-    if (!targetTab) {
-      throw new SpectorError('TAB_NOT_FOUND', `Target tab matching criteria ${JSON.stringify(criteria)} was not found.`);
-    }
-
-    await targetTab.page.bringToFront();
-    this.page = targetTab.page;
-    await this.setupPageListeners(this.page);
-    const activeInfo = await this.resolvePageInfo(this.page);
-
-    return {
-      title: activeInfo.title,
-      url: activeInfo.url,
-      viewport: this.page.viewportSize(),
-      ...(warning ? { warning } : {})
-    };
+    return this.tabNavigator.selectTab(criteria);
   }
 
   public async navigateTab(options: {
@@ -760,53 +629,7 @@ export class CdpSessionManager {
     timeoutMs?: number;
     clearLogsOnNavigate?: boolean;
   }): Promise<ActiveTabInfo> {
-    const currentPage = await this.ensurePage();
-    const currentUrl = this.pageUrl(currentPage);
-    const resolvedUrl = validateNavigationUrl(options.url, currentUrl);
-    const waitUntil = options.waitUntil ?? 'load';
-    const timeout = options.timeoutMs ?? TIMEOUTS.NAVIGATION_DEFAULT_MS;
-    const clearLogsOnNavigate = options.clearLogsOnNavigate ?? true;
-
-    if (options.openInNewTab) {
-      const context = await this.ensureContext();
-      const newPage = await context.newPage();
-      this.page = newPage;
-      try {
-        await this.setupPageListeners(newPage);
-        await this.operations.run(
-          newPage,
-          async () => {
-            await newPage.goto(resolvedUrl, { waitUntil, timeout });
-          },
-          { allowNavigation: true, timeoutMs: timeout }
-        );
-        await newPage.bringToFront();
-        await this.setupPageListeners(newPage);
-        const info = await this.resolvePageInfo(newPage);
-        return { title: info.title, url: info.url, viewport: newPage.viewportSize() };
-      } catch (error) {
-        if (this.page === newPage) {
-          this.page = !currentPage.isClosed() ? currentPage : null;
-        }
-        await newPage.close().catch(() => {});
-        throw error;
-      }
-    }
-
-    if (clearLogsOnNavigate) {
-      this.telemetry.clearForTarget(this.targetId(currentPage));
-    }
-
-    await this.operations.run(
-      currentPage,
-      async () => {
-        await currentPage.goto(resolvedUrl, { waitUntil, timeout });
-      },
-      { allowNavigation: true, timeoutMs: timeout }
-    );
-    await this.setupPageListeners(currentPage);
-    const info = await this.resolvePageInfo(currentPage);
-    return { title: info.title, url: info.url, viewport: currentPage.viewportSize() };
+    return this.tabNavigator.navigateTab(options);
   }
 
   public async reloadTab(options: {
@@ -814,25 +637,7 @@ export class CdpSessionManager {
     timeoutMs?: number;
     clearLogsOnNavigate?: boolean;
   } = {}): Promise<ActiveTabInfo> {
-    const page = await this.ensurePage();
-    const waitUntil = options.waitUntil ?? 'load';
-    const timeout = options.timeoutMs ?? TIMEOUTS.NAVIGATION_DEFAULT_MS;
-    const clearLogsOnNavigate = options.clearLogsOnNavigate ?? true;
-
-    if (clearLogsOnNavigate) {
-      this.telemetry.clearForTarget(this.targetId(page));
-    }
-
-    await this.operations.run(
-      page,
-      async () => {
-        await page.reload({ waitUntil, timeout });
-      },
-      { allowNavigation: true, timeoutMs: timeout }
-    );
-    await this.setupPageListeners(page);
-    const info = await this.resolvePageInfo(page);
-    return { title: info.title, url: info.url, viewport: page.viewportSize() };
+    return this.tabNavigator.reloadTab(options);
   }
 
   public async captureScreenshotBuffer(
@@ -849,30 +654,6 @@ export class CdpSessionManager {
       ? { ...pin, targetId: this.targetId(page), documentId: pin.documentId ?? this.documents.id(page) } : pin);
   }
 
-  private async collectAndStorePins(
-    page: Page,
-    documentId: string,
-    items: BrowserPickedPin[],
-    options: { includeScreenshot: boolean; includeHoverState: boolean | ((item: BrowserPickedPin) => boolean) }
-  ): Promise<PickedElementInfo[]> {
-    const collected: PickedElementInfo[] = [];
-    await this.operations.run(page, async () => {
-      this.assertTarget(page, this.pageUrl(page), this.documents.id(page) !== documentId);
-      for (const item of items) {
-        const includeHoverState = typeof options.includeHoverState === 'function'
-          ? options.includeHoverState(item)
-          : options.includeHoverState;
-        const pin = await this.evidence.collect(page, item, {
-          includeScreenshot: options.includeScreenshot,
-          includeHoverState
-        });
-        this.pins.add(pin);
-        collected.push(pin);
-      }
-    });
-    return collected;
-  }
-
   public async pickElement(options: {
     timeoutMs?: number;
     includeScreenshot?: boolean;
@@ -881,51 +662,7 @@ export class CdpSessionManager {
     role?: PinRole;
     selectionMode?: PinSelectionMode;
   } = {}): Promise<{ status: 'selected' | 'cancelled' | 'timeout'; pins: PickedElementInfo[]; comparison?: ComparisonDiff }> {
-    const page = await this.ensurePage();
-    const {
-      timeoutMs = TIMEOUTS.PICKER_HOTKEY_DEFAULT_MS,
-      includeScreenshot = true,
-      includeStyles = true,
-      includeHoverState = false,
-      role = 'single',
-      selectionMode = 'element'
-    } = options;
-    const documentId = this.documents.id(page);
-
-    await evaluateInPage(page, OVERLAY_ENGINE_SCRIPT);
-
-    const rawResult: unknown = await evaluateInPage(
-      page,
-      ({ timeout, withStyles, pinRole, selMode }) => {
-        return (window as any).__spectorOverlay.start({
-          source: 'tool',
-          timeoutMs: timeout,
-          includeStyles: withStyles,
-          role: pinRole,
-          selectionMode: selMode
-        });
-      },
-      { timeout: timeoutMs, withStyles: includeStyles, pinRole: role, selMode: selectionMode },
-      { timeoutMs: Math.max(TIMEOUTS.CDP_CONNECT_MS, timeoutMs + 2_000) }
-    );
-
-    const parsed = parsePickerPayload(rawResult);
-    if (parsed.status !== 'selected') {
-      return { status: parsed.status, pins: [] };
-    }
-
-    const enrichedPins = await this.collectAndStorePins(page, documentId, parsed.pins, {
-      includeScreenshot,
-      includeHoverState
-    });
-
-    const comparison = this.pins.buildComparison();
-
-    return {
-      status: 'selected',
-      pins: enrichedPins,
-      ...(comparison ? { comparison } : {})
-    };
+    return this.pickerCoordinator.pickElement(options);
   }
 
   public async getLastPicked(options: {
@@ -934,28 +671,11 @@ export class CdpSessionManager {
     includeHoverState?: boolean;
     includeFocusState?: boolean;
   } = {}): Promise<{ pins: PickedElementInfo[]; comparison?: ComparisonDiff } | null> {
-    if (this.pins.isEmpty()) return null;
-
-    const snapshot = this.pins.getPins(false, options.includeScreenshot ?? true)!;
-
-    if ((options.includeHoverState || options.includeFocusState) && this.page && !this.page.isClosed()) {
-      const page = await this.ensurePage();
-      await this.operations.run(page, () => this.evidence.enrich(page, snapshot.pins, options));
-    }
-
-    const comparison = this.pins.buildComparison(snapshot.pins);
-    if (options.clearAfterRead) {
-      this.pins.consume(snapshot.pins);
-    }
-
-    return {
-      pins: snapshot.pins,
-      ...(comparison ? { comparison } : {})
-    };
+    return this.pickerCoordinator.getLastPicked(options);
   }
 
-  public clearPins(): number {
-    return this.pins.clear();
+  public clearPins(options?: { includeBaseline?: boolean }): number {
+    return this.pins.clear(options);
   }
 
   public async snapshotSelector(options: {
@@ -965,144 +685,20 @@ export class CdpSessionManager {
     includeScreenshot?: boolean;
     includeHoverState?: boolean;
   }): Promise<{ pin: PickedElementInfo; comparison?: ComparisonDiff }> {
-    const rawSelector = options.selector.trim();
-    if (!rawSelector) {
-      throw new SpectorError('INVALID_TOOL_INPUT', 'selector is required when action is "snapshot".');
-    }
-    const page = await this.ensurePage();
-    const escaped = escapeTailwindSelector(rawSelector);
-    const role: PinRole = options.role ?? 'single';
-    const includeScreenshot = options.includeScreenshot ?? false;
-    const includeHoverState = options.includeHoverState ?? false;
-
-    return await this.operations.run(page, async () => {
-      const extractScript = `(() => {
-        ${IN_BROWSER_BLUEPRINT_EXTRACTOR_FN}
-        const el = document.querySelector(${JSON.stringify(escaped)});
-        if (!el) return null;
-        const bp = extractDesignBlueprint(el, true, ${BLUEPRINT_LIMITS.maxSubtreeElements}, ${BLUEPRINT_LIMITS.maxInlineSvgBytes});
-        return {
-          tagName: el.tagName ? el.tagName.toLowerCase() : undefined,
-          rect: bp.rect,
-          computedStyles: bp.computedStyles,
-          subtreeSummary: bp.subtreeSummary,
-          assets: bp.assets
-        };
-      })()`;
-
-      const extracted = await evaluateInPage(page, extractScript) as {
-        tagName?: string;
-        rect?: BoundingRect;
-        computedStyles?: Record<string, string>;
-        subtreeSummary?: PickedElementInfo['subtreeSummary'];
-        assets?: PickedElementInfo['assets'];
-      } | null;
-
-      if (!extracted) {
-        throw new SpectorError('ELEMENT_NOT_READY', `Element not found for snapshot selector "${rawSelector}".`);
-      }
-
-      const collected = await this.evidence.collect(
-        page,
-        {
-          status: 'selected',
-          role,
-          pinMode: 'element',
-          selector: rawSelector,
-          ...(options.note ? { note: options.note } : {}),
-          ...(extracted.tagName ? { tagName: extracted.tagName } : {}),
-          ...(extracted.rect ? { rect: extracted.rect } : {}),
-          ...(extracted.computedStyles ? { computedStyles: extracted.computedStyles } : {}),
-          ...(extracted.subtreeSummary ? { subtreeSummary: extracted.subtreeSummary } : {}),
-          ...(extracted.assets ? { assets: extracted.assets } : {})
-        },
-        { includeScreenshot, includeHoverState, includeForensics: true }
-      );
-
-      this.pins.add(collected);
-      const comparison = this.pins.buildComparison();
-      return {
-        pin: collected,
-        ...(comparison ? { comparison } : {})
-      };
-    });
+    return this.pickerCoordinator.snapshotSelector(options);
   }
 
   public async verifyPin(options: {
     pinId?: string;
     includeScreenshot?: boolean;
   } = {}): Promise<{ report: PinVerificationReport; screenshotBase64?: string }> {
-    const pin = this.pins.findForVerify(options.pinId);
-    if (!pin || !pin.selector) {
-      throw new SpectorError(
-        'NO_PICKED_ELEMENT',
-        options.pinId
-          ? `No verifiable element pin found with id "${options.pinId}".`
-          : 'No verifiable element pin is cached in Spector.',
-        'Pin an element with Alt+P or spector_picker({ action: "pick" }) before running action: "verify".'
-      );
-    }
+    return this.pickerCoordinator.verifyPin(options);
+  }
 
-    const page = await this.ensurePage();
-    const selector = pin.selector;
-    const escaped = escapeTailwindSelector(selector);
-    const includeScreenshot = options.includeScreenshot ?? true;
-
-    return await this.operations.run(page, async () => {
-      const snapshotScript = `(() => {
-        ${IN_BROWSER_BLUEPRINT_EXTRACTOR_FN}
-        const el = document.querySelector(${JSON.stringify(escaped)});
-        if (!el) return null;
-        const bp = extractDesignBlueprint(el, true, ${BLUEPRINT_LIMITS.maxSubtreeElements}, ${BLUEPRINT_LIMITS.maxInlineSvgBytes});
-        return { rect: bp.rect, computedStyles: bp.computedStyles };
-      })()`;
-
-      const afterSnapshot = await evaluateInPage(page, snapshotScript) as {
-        rect?: BoundingRect;
-        computedStyles?: Record<string, string>;
-      } | null;
-
-      if (!afterSnapshot) {
-        return {
-          report: {
-            status: 'element_not_found',
-            pinId: pin.id,
-            selector,
-            ...(pin.note ? { note: pin.note } : {}),
-            changed: true,
-            styleChanges: {},
-            verifiedAt: new Date().toISOString()
-          }
-        };
-      }
-
-      const afterForensics = await collectPinForensics(
-        page,
-        selector,
-        this.operations.remainingTime(TIMEOUTS.CDP_CONNECT_MS)
-      ).catch(() => undefined);
-
-      const report = computePinVerificationDiff(pin, {
-        rect: afterSnapshot.rect,
-        computedStyles: afterSnapshot.computedStyles,
-        forensics: afterForensics
-      });
-
-      let screenshotBase64: string | undefined;
-      if (includeScreenshot) {
-        try {
-          const buf = await this.renderer.captureScreenshotBuffer(page, { selector });
-          screenshotBase64 = buf.toString('base64');
-        } catch (err: unknown) {
-          logger.warn('verify_pin_screenshot_fallback', {
-            selector,
-            error: err instanceof Error ? err.message : String(err)
-          });
-        }
-      }
-
-      return { report, ...(screenshotBase64 ? { screenshotBase64 } : {}) };
-    });
+  public async verifyAllPins(options: {
+    includeScreenshot?: boolean;
+  } = {}): Promise<Array<{ report: PinVerificationReport; screenshotBase64?: string }>> {
+    return this.pickerCoordinator.verifyAllPins(options);
   }
 
   public async withBreakpointMetrics<T>(
@@ -1127,55 +723,6 @@ export class CdpSessionManager {
     target?: Page
   ): Promise<T> {
     return this.renderer.withHiddenSelectors(target ?? await this.ensurePage(), selectors, runner);
-  }
-
-  private async setupHotkeyPicker(page: Page): Promise<void> {
-    if (page.isClosed()) return;
-    try {
-      const currentUrl = page.url();
-      if (currentUrl.startsWith('chrome://') || currentUrl.startsWith('chrome-extension://')) {
-        return;
-      }
-    } catch {
-      // Ignore transient URL read error before commit.
-    }
-
-    try {
-      await page.exposeFunction('__spector_on_element_picked', async (data: unknown) => {
-        if (!this.pageListeners.has(page)) return;
-        const parsed = parsePickerPayload(data);
-        if (parsed.status !== 'selected') return;
-        this.page = page;
-
-        const documentId = this.documents.id(page);
-        const collected = await this.collectAndStorePins(page, documentId, parsed.pins, {
-          includeScreenshot: true,
-          includeHoverState: item => item.role === 'target' || item.role === 'reference'
-        });
-        for (const pin of collected) {
-          logger.info('element_picked_via_hotkey', {
-            id: pin.id,
-            role: pin.role,
-            pinMode: pin.pinMode,
-            selector: pin.selector
-          });
-        }
-      });
-    } catch {
-      // Function already exposed during earlier attach pass.
-    }
-
-    try {
-      await page.addInitScript(HOTKEY_BINDING_SCRIPT);
-    } catch {
-      // Frame may close before init script binds.
-    }
-
-    try {
-      await evaluateInPage(page, HOTKEY_BINDING_SCRIPT);
-    } catch {
-      // Document not yet ready on empty initial tab.
-    }
   }
 
   public async disconnect(): Promise<void> {

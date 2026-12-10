@@ -2,10 +2,12 @@ import { IN_BROWSER_CSS_SELECTOR_FN } from '../utils/selector.js';
 import { BLUEPRINT_LIMITS, IN_BROWSER_BLUEPRINT_EXTRACTOR_FN } from '../analyzers/design-blueprint.js';
 import { TOKEN_BUDGETS } from '../constants.js';
 
-export const OVERLAY_ENGINE_SCRIPT = `
+export function buildOverlayEngineScript(bridgeNonce?: string): string {
+  return `
 (() => {
   if (window.__spectorOverlay && window.__spectorOverlay.__version === 5) return;
 
+  const BRIDGE_NONCE = ${JSON.stringify(bridgeNonce ?? '')};
   ${IN_BROWSER_CSS_SELECTOR_FN}
   ${IN_BROWSER_BLUEPRINT_EXTRACTOR_FN}
 
@@ -115,6 +117,7 @@ export const OVERLAY_ENGINE_SCRIPT = `
     }
 
     return new Promise((resolve) => {
+      const initialSummary = opts.queueSummary || null;
       const state = {
         defaultRole: opts.role || 'single',
         hoveredTarget: null,
@@ -122,7 +125,9 @@ export const OVERLAY_ENGINE_SCRIPT = `
         pointerDown: null,
         isDragging: false,
         pendingSelection: null,
-        queuedPins: []
+        queuedPins: [],
+        serverQueuedTotal: initialSummary && typeof initialSummary.total === 'number' ? initialSummary.total : 0,
+        serverQueuedOtherTabs: initialSummary && typeof initialSummary.otherTabs === 'number' ? initialSummary.otherTabs : 0
       };
 
       const markerEls = [];
@@ -169,6 +174,12 @@ export const OVERLAY_ENGINE_SCRIPT = `
       hintText.style.cssText = 'color:' + TOKENS.muted + ';font-size:11.5px;white-space:nowrap;';
       hintText.textContent = 'Click element or drag area · ↑↓ parent/child';
 
+      const queueStatusBadge = document.createElement('span');
+      queueStatusBadge.style.cssText = 'display:none;color:' + TOKENS.accentBorder + ';font-size:11px;font-weight:600;white-space:nowrap;';
+
+      const clearQueueBtn = createBtn('Clear', 'Clear queued pins from previous tabs');
+      clearQueueBtn.style.cssText = 'display:none;border:1px solid ' + TOKENS.borderSubtle + ';background:transparent;color:' + TOKENS.muted + ';padding:2px 8px;border-radius:999px;font-size:11px;cursor:pointer;';
+
       const sendQueueBtn = createBtn('', 'Send all queued pins');
       sendQueueBtn.style.cssText = 'display:none;border:1px solid ' + TOKENS.successBright + ';background:' + TOKENS.success + ';color:#fff;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;cursor:pointer;';
 
@@ -177,16 +188,52 @@ export const OVERLAY_ENGINE_SCRIPT = `
 
       toolbar.appendChild(dot);
       toolbar.appendChild(hintText);
+      toolbar.appendChild(queueStatusBadge);
+      toolbar.appendChild(clearQueueBtn);
       toolbar.appendChild(sendQueueBtn);
       toolbar.appendChild(cancelBtn);
 
       function syncHud() {
+        if (state.serverQueuedTotal > 0) {
+          queueStatusBadge.style.display = 'inline-block';
+          const otherText = state.serverQueuedOtherTabs > 0
+            ? ' (' + state.serverQueuedOtherTabs + ' other tab' + (state.serverQueuedOtherTabs === 1 ? '' : 's') + ')'
+            : '';
+          queueStatusBadge.textContent = state.serverQueuedTotal + ' queued' + otherText;
+          clearQueueBtn.style.display = 'inline-block';
+        } else {
+          queueStatusBadge.style.display = 'none';
+          clearQueueBtn.style.display = 'none';
+        }
         if (state.queuedPins.length > 0) {
           sendQueueBtn.style.display = 'inline-block';
-          sendQueueBtn.textContent = 'Send (' + state.queuedPins.length + ')';
+          const totalCount = state.serverQueuedTotal + state.queuedPins.length;
+          sendQueueBtn.textContent = state.serverQueuedTotal > 0 ? 'Add & Send (' + totalCount + ')' : 'Send (' + state.queuedPins.length + ')';
         } else {
           sendQueueBtn.style.display = 'none';
         }
+      }
+
+      clearQueueBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        if (typeof window.__spector_clear_queue === 'function') {
+          try { await window.__spector_clear_queue(BRIDGE_NONCE); } catch {}
+        }
+        state.serverQueuedTotal = 0;
+        state.serverQueuedOtherTabs = 0;
+        syncHud();
+        showToast('Cleared queued pins.', false);
+      });
+
+      syncHud();
+      if (!initialSummary && typeof window.__spector_get_queue_summary === 'function') {
+        Promise.resolve(window.__spector_get_queue_summary(BRIDGE_NONCE)).then((summary) => {
+          if (!summary || !toolbar.isConnected) return;
+          state.serverQueuedTotal = typeof summary.total === 'number' ? summary.total : 0;
+          state.serverQueuedOtherTabs = typeof summary.otherTabs === 'number' ? summary.otherTabs : 0;
+          syncHud();
+        }).catch(() => {});
       }
 
       function addPinMarker(rect, indexLabel) {
@@ -280,7 +327,7 @@ export const OVERLAY_ENGINE_SCRIPT = `
 
       async function emitPayload(payload) {
         if (source === 'hotkey' && typeof window.__spector_on_element_picked === 'function') {
-          try { await window.__spector_on_element_picked(payload); }
+          try { await window.__spector_on_element_picked(BRIDGE_NONCE, payload); }
           catch {
             showToast('Spector could not collect this selection. Pick it again.', true);
             resolve({ status: 'cancelled' });
@@ -421,7 +468,11 @@ export const OVERLAY_ENGINE_SCRIPT = `
         const addMoreBtn = createBtn('+ Pin', 'Add to queue and pick another (Shift+Enter)');
         addMoreBtn.style.cssText = 'border:1px solid ' + TOKENS.borderSubtle + ';background:transparent;color:' + TOKENS.text + ';padding:4px 9px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;';
 
-        const sendBtn = createBtn('Send ↵', 'Send to Spector AI (Enter)');
+        const sendLabel = state.serverQueuedTotal > 0 ? 'Add & Send ↵' : 'Send ↵';
+        const sendTitle = state.serverQueuedTotal > 0
+          ? 'Append to queued pins and send to Spector AI (Enter)'
+          : 'Send to Spector AI (Enter)';
+        const sendBtn = createBtn(sendLabel, sendTitle);
         sendBtn.style.cssText = 'border:1px solid ' + TOKENS.accentBorder + ';background:' + TOKENS.accent + ';color:#fff;padding:4px 11px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;';
 
         function buildCurrentPin(roleOverride) {
@@ -433,20 +484,26 @@ export const OVERLAY_ENGINE_SCRIPT = `
         }
 
         function queueCurrentAndContinue() {
-          if (state.queuedPins.length >= ${TOKEN_BUDGETS.MAX_PIN_QUEUE}) {
-            showToast('Queue is full. Click Send to finish.', true);
+          if (state.serverQueuedTotal + state.queuedPins.length >= ${TOKEN_BUDGETS.MAX_PIN_QUEUE}) {
+            showToast(
+              state.serverQueuedTotal > 0
+                ? 'Queue is full (${TOKEN_BUDGETS.MAX_PIN_QUEUE}/${TOKEN_BUDGETS.MAX_PIN_QUEUE}). Click Send or Clear.'
+                : 'Queue is full. Click Send to finish.',
+              true
+            );
             return;
           }
           const item = buildCurrentPin(selectedRole === 'single' ? 'pin' : selectedRole);
           state.queuedPins.push(item);
-          addPinMarker(item.rect || selection.rect, '#' + state.queuedPins.length);
+          addPinMarker(item.rect || selection.rect, '#' + (state.serverQueuedTotal + state.queuedPins.length));
           closePopover();
           highlightBox.style.display = 'none';
           syncHud();
         }
 
         function sendNow() {
-          const item = buildCurrentPin();
+          const effectiveRole = state.serverQueuedTotal > 0 && selectedRole === 'single' ? 'pin' : selectedRole;
+          const item = buildCurrentPin(effectiveRole);
           submitQueue(item);
         }
 
@@ -688,15 +745,19 @@ export const OVERLAY_ENGINE_SCRIPT = `
   }
 
   window.__spectorOverlay = {
-    __version: 5,
+    __version: 6,
     start: startOverlay
   };
 })();
 `;
+}
 
-export const HOTKEY_BINDING_SCRIPT = `
+export const OVERLAY_ENGINE_SCRIPT = buildOverlayEngineScript();
+
+export function buildHotkeyBindingScript(bridgeNonce?: string): string {
+  return `
 (() => {
-  ${OVERLAY_ENGINE_SCRIPT}
+  ${buildOverlayEngineScript(bridgeNonce)}
   if (window.__spector_hotkey_registered) return;
   window.__spector_hotkey_registered = true;
 
@@ -711,3 +772,6 @@ export const HOTKEY_BINDING_SCRIPT = `
   }, true);
 })();
 `;
+}
+
+export const HOTKEY_BINDING_SCRIPT = buildHotkeyBindingScript();

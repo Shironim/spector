@@ -140,9 +140,19 @@ export interface PinForensicsSummary {
   layoutIssues?: PinLayoutIssue[];
 }
 
+export interface PinQueueSummary {
+  total: number;
+  currentTab: number;
+  otherTabs: number;
+  maxPins: number;
+}
+
 export interface PinVerificationReport {
-  status: 'verified' | 'element_not_found';
+  status: 'verified' | 'element_not_found' | 'tab_closed';
   pinId?: string;
+  targetId?: string;
+  tabUrl?: string;
+  tabTitle?: string;
   selector: string;
   note?: string;
   changed: boolean;

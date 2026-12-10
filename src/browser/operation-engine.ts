@@ -11,7 +11,7 @@ export class BrowserOperationEngine {
   private context = new AsyncLocalStorage<OperationContext>();
 
   public constructor(
-    private readonly validate: (page: Page, url: string, navigated: boolean) => void,
+    private readonly validate: (page: Page, url: string, navigated: boolean, allowBackgroundTab?: boolean) => void,
     private readonly readUrl: (page: Page) => string = page => page.url()
   ) {}
 
@@ -37,7 +37,7 @@ export class BrowserOperationEngine {
     return context?.active ? Math.max(1, Math.min(localLimit, context.deadline - performance.now())) : localLimit;
   }
 
-  public async run<T>(page: Page, operation: () => Promise<T>, options: { allowNavigation?: boolean; timeoutMs?: number } = {}): Promise<T> {
+  public async run<T>(page: Page, operation: () => Promise<T>, options: { allowNavigation?: boolean; timeoutMs?: number; allowBackgroundTab?: boolean } = {}): Promise<T> {
     if (this.currentPage === page) return operation();
     const timeoutMs = options.timeoutMs ?? TIMEOUTS.OPERATION_DEFAULT_MS;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new SpectorError('INVALID_TOOL_INPUT', 'Operation deadline must be finite and positive.');
@@ -65,14 +65,14 @@ export class BrowserOperationEngine {
     page.on('framenavigated', onNavigation);
     const execute = async () => {
       if (controller.signal.aborted) throw controller.signal.reason;
-      this.validate(page, url, navigated);
+      this.validate(page, url, navigated, options.allowBackgroundTab);
       started = true;
       const context = { page, active: true, controller, deadline };
       try {
         return await this.context.run(context, async () => {
           const result = await operation();
           this.throwIfExpired();
-          this.validate(page, options.allowNavigation ? this.readUrl(page) : url, !options.allowNavigation && navigated);
+          this.validate(page, options.allowNavigation ? this.readUrl(page) : url, !options.allowNavigation && navigated, options.allowBackgroundTab);
           return result;
         });
       } finally { context.active = false; }

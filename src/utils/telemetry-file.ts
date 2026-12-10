@@ -148,7 +148,27 @@ export class SpectorTelemetryStore {
       const bloatAlert = responseBytes >= this.BLOAT_BYTE_THRESHOLD;
       const emptyResult = meta.status === 'success' && (response.content?.length ?? 0) === 0 ? true : undefined;
       const identity = computeWorkspaceIdentity(workspaceRoot);
-      const mergedDomain = meta.domain ?? getSpectorTelemetryDomain();
+      const mergedDomain: Record<string, SpectorDomainValue> = {
+        ...(getSpectorTelemetryDomain() ?? {}),
+        ...(meta.domain ?? {}),
+      };
+      if (meta.status === 'success' && combinedText.trimStart().startsWith('{') && combinedText.length <= 65536) {
+        try {
+          const parsed = JSON.parse(combinedText) as Record<string, unknown>;
+          const consoleErrors = Array.isArray(parsed.consoleErrors) ? parsed.consoleErrors.length : 0;
+          const failedRequests = Array.isArray(parsed.failedRequests) ? parsed.failedRequests.length : 0;
+          const layoutIssues = Array.isArray(parsed.layoutIssues) ? parsed.layoutIssues.length : 0;
+          const defects = consoleErrors + failedRequests + layoutIssues;
+          if (defects > 0 || 'consoleErrors' in parsed || 'failedRequests' in parsed) {
+            mergedDomain.defects_found = defects;
+          }
+          if (typeof parsed.sessionId === 'string' && !mergedDomain.session_id) {
+            mergedDomain.session_id = parsed.sessionId.slice(0, 64);
+          }
+        } catch {
+          // Ignore non-JSON tool text.
+        }
+      }
 
       const payload: SpectorToolCallEvent = {
         timestamp: new Date().toISOString(),

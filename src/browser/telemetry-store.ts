@@ -11,7 +11,7 @@ export function sanitizeNetworkPathname(rawUrl: string): string {
   try {
     pathname = new URL(rawUrl).pathname || '/';
   } catch {
-    pathname = rawUrl.split('?')[0].split('#')[0] || '/';
+    pathname = (rawUrl.split('?')[0] ?? '').split('#')[0] || '/';
   }
 
   // Redact inline secrets before truncation so partial tokens cannot leak across bounds.
@@ -25,14 +25,14 @@ export function sanitizeNetworkPathname(rawUrl: string): string {
 export function sanitizeConsoleLocation(rawLocation?: string): string | undefined {
   if (!rawLocation) return undefined;
   const match = rawLocation.match(/^(.*):(\d+)$/);
-  const urlPart = match ? match[1] : rawLocation;
-  const lineSuffix = match ? `:${match[2]}` : '';
+  const urlPart = match?.[1] ?? rawLocation;
+  const lineSuffix = match?.[2] ? `:${match[2]}` : '';
 
   try {
     const parsed = new URL(urlPart);
     return `${parsed.origin}${parsed.pathname}${lineSuffix}`;
   } catch {
-    return `${urlPart.split('?')[0].split('#')[0]}${lineSuffix}`;
+    return `${(urlPart.split('?')[0] ?? '').split('#')[0] ?? ''}${lineSuffix}`;
   }
 }
 

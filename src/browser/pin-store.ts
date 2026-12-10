@@ -1,9 +1,10 @@
-import type { ComparisonDiff, PickedElementInfo } from '../types.js';
+import type { ComparisonDiff, PickedElementInfo, PinQueueSummary } from '../types.js';
 import { TOKEN_BUDGETS } from '../constants.js';
 import { computeComparisonDiff } from '../analyzers/design-blueprint.js';
 
 export class PinStore {
   private queue: PickedElementInfo[] = [];
+  private verificationBaseline: PickedElementInfo[] = [];
   private sequence = 0;
 
   public nextId(): string {
@@ -12,6 +13,33 @@ export class PinStore {
 
   public isEmpty(): boolean {
     return this.queue.length === 0;
+  }
+
+  public getQueueSummary(currentTargetId?: string): PinQueueSummary {
+    const total = this.queue.length;
+    if (!currentTargetId || total === 0) {
+      return {
+        total,
+        currentTab: total,
+        otherTabs: 0,
+        maxPins: TOKEN_BUDGETS.MAX_PIN_QUEUE
+      };
+    }
+    let currentTab = 0;
+    let otherTabs = 0;
+    for (const pin of this.queue) {
+      if (!pin.targetId || pin.targetId === currentTargetId) {
+        currentTab++;
+      } else {
+        otherTabs++;
+      }
+    }
+    return {
+      total,
+      currentTab,
+      otherTabs,
+      maxPins: TOKEN_BUDGETS.MAX_PIN_QUEUE
+    };
   }
 
   public add(pin: PickedElementInfo): void {
@@ -27,7 +55,7 @@ export class PinStore {
       this.queue = this.queue.filter(p => p.role !== role && p.role !== 'single');
       this.queue.push(pin);
     } else {
-      this.queue = this.queue.filter(p => p.role !== 'single');
+      // Multi-pin append: preserve existing pins (including a prior 'single' pin from another tab).
       this.queue.push(pin);
     }
 
@@ -44,6 +72,7 @@ export class PinStore {
     const comparison = this.buildComparison(pins);
 
     if (clearAfterRead) {
+      this.verificationBaseline = structuredClone(this.queue);
       this.queue = [];
     }
 
@@ -59,28 +88,47 @@ export class PinStore {
     return targetPin && refPin ? computeComparisonDiff(targetPin, refPin) : undefined;
   }
 
-  public clear(): number {
+  public clear(options: { includeBaseline?: boolean } = {}): number {
     const count = this.queue.length;
     this.queue = [];
+    if (options.includeBaseline) {
+      this.verificationBaseline = [];
+    }
     return count;
   }
 
   public consume(pins: PickedElementInfo[]): void {
     const ids = new Set(pins.map(pin => pin.id));
+    const matched = this.queue.filter(pin => ids.has(pin.id));
+    if (matched.length > 0) {
+      this.verificationBaseline = structuredClone(matched);
+    }
     this.queue = this.queue.filter(pin => !ids.has(pin.id));
   }
 
   public findForVerify(pinId?: string): PickedElementInfo | undefined {
-    if (pinId) {
-      const exact = this.queue.find(p => p.id === pinId);
-      return exact ? structuredClone(exact) : undefined;
+    const pickFrom = (source: PickedElementInfo[]): PickedElementInfo | undefined => {
+      if (pinId) {
+        const exact = source.find(p => p.id === pinId);
+        return exact ? structuredClone(exact) : undefined;
+      }
+      const candidates = source.filter(p => p.selector && p.pinMode !== 'region');
+      if (candidates.length === 0) return undefined;
+      const preferred =
+        candidates.find(p => p.role === 'target') ??
+        candidates.find(p => p.role === 'single') ??
+        candidates[candidates.length - 1];
+      return structuredClone(preferred);
+    };
+
+    return pickFrom(this.queue) ?? pickFrom(this.verificationBaseline);
+  }
+
+  public listForVerify(): PickedElementInfo[] {
+    const active = this.queue.filter(p => p.selector && p.pinMode !== 'region');
+    if (active.length > 0) {
+      return structuredClone(active);
     }
-    const candidates = this.queue.filter(p => p.selector && p.pinMode !== 'region');
-    if (candidates.length === 0) return undefined;
-    const preferred =
-      candidates.find(p => p.role === 'target') ??
-      candidates.find(p => p.role === 'single') ??
-      candidates[candidates.length - 1];
-    return structuredClone(preferred);
+    return structuredClone(this.verificationBaseline.filter(p => p.selector && p.pinMode !== 'region'));
   }
 }

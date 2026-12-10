@@ -206,12 +206,26 @@ export function shouldUseHeadlessChrome(
   return false;
 }
 
-export function buildChromeLaunchArgs(port: number | string, devProfile: string, headless: boolean): string[] {
+export function buildChromeLaunchArgs(
+  port: number | string,
+  devProfile: string,
+  headless: boolean,
+  initialUrl?: string
+): string[] {
   const args = [`--remote-debugging-port=${port}`, `--user-data-dir=${devProfile}`];
   if (headless) {
     args.push('--headless=new', '--disable-gpu', '--no-first-run');
   }
+  if (initialUrl?.trim()) {
+    args.push(initialUrl.trim());
+  }
   return args;
+}
+
+function getErrnoCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+    ? (err as { code: string }).code
+    : undefined;
 }
 
 function isPidAlive(pid: number): boolean {
@@ -219,8 +233,8 @@ function isPidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
-  } catch (err: any) {
-    return err?.code !== 'ESRCH';
+  } catch (err: unknown) {
+    return getErrnoCode(err) !== 'ESRCH';
   }
 }
 
@@ -236,8 +250,8 @@ export function tryAcquireSharedChromeLock(lockPath: string): boolean {
         fs.closeSync(fd);
       }
       return true;
-    } catch (err: any) {
-      if (err?.code !== 'EEXIST') return false;
+    } catch (err: unknown) {
+      if (getErrnoCode(err) !== 'EEXIST') return false;
       try {
         const st = fs.lstatSync(lockPath);
         if (st.isSymbolicLink()) return false;
@@ -259,8 +273,8 @@ export function tryAcquireSharedChromeLock(lockPath: string): boolean {
         }
         if (!stale) return false;
         fs.unlinkSync(lockPath);
-      } catch (innerErr: any) {
-        if (innerErr?.code === 'ENOENT') {
+      } catch (innerErr: unknown) {
+        if (getErrnoCode(innerErr) === 'ENOENT') {
           continue;
         }
         return false;
@@ -272,7 +286,7 @@ export function tryAcquireSharedChromeLock(lockPath: string): boolean {
 
 export async function launchChromeForCdp(
   cdpUrl: string,
-  options?: { headless?: boolean; profileKey?: string; sharedLockPath?: string }
+  options?: { headless?: boolean; profileKey?: string; sharedLockPath?: string; initialUrl?: string }
 ): Promise<boolean> {
   const chromeExe = findChromeExecutable();
   if (!chromeExe) return false;
@@ -299,7 +313,7 @@ export async function launchChromeForCdp(
     const headless = shouldUseHeadlessChrome(options?.headless);
     const child = spawn(
       chromeExe,
-      buildChromeLaunchArgs(port, devProfile, headless),
+      buildChromeLaunchArgs(port, devProfile, headless, options?.initialUrl),
       {
         detached: true,
         stdio: 'ignore'

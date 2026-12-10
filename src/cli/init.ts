@@ -147,6 +147,8 @@ Usage:
 
 Commands:
   serve                         Start the MCP server over stdio (standard startup command)
+  live [url] [--url <url>] [--port <port>] [--profile <name>] [--headless] [--json]
+                                Launch Google Chrome with remote debugging ready for Spector
   init [--harness <list>]       Install spector-inspect SKILL.md (antigravity,claude,codex,opencode,all)
   stats [--json] [--days <N>] [--workspace <path>]  Show persisted MCP telemetry and diagnose trends
   update [ver]                  Update spector to latest (or specified) version (--check, --json)

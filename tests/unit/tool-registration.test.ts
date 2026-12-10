@@ -49,6 +49,20 @@ describe('MCP Tool Registration & Wire-Level Protocol Contract (Spector Slim)', 
       const pickedPrompt = await client.getPrompt({ name: 'inspect-pinned-ui', arguments: { includeHoverState: 'true' } });
       assert.ok(JSON.stringify(pickedPrompt.messages).includes('spector_picker'));
 
+      // Regression: MCP clients invoking optional-arg prompts without `arguments` must succeed (no -32602)
+      for (const promptName of ['inspect-pinned-ui', 'audit-responsive-layout', 'verify-ui-fix']) {
+        const omittedArgsPrompt = await client.getPrompt({ name: promptName });
+        assert.ok(omittedArgsPrompt.messages.length > 0, `Prompt "${promptName}" should succeed with omitted arguments`);
+        const emptyArgsPrompt = await client.getPrompt({ name: promptName, arguments: {} });
+        assert.ok(emptyArgsPrompt.messages.length > 0, `Prompt "${promptName}" should succeed with empty arguments`);
+      }
+
+      // Verify unknown prompt still rejects with InvalidParams (-32602)
+      await assert.rejects(
+        () => client.getPrompt({ name: 'non-existent-prompt' }),
+        /Prompt non-existent-prompt not found/
+      );
+
       // Verify spector_picker(snapshot) defaults includeScreenshot to false unless explicitly true
       let receivedIncludeScreenshot: boolean | undefined;
       const origSnapshot = manager.snapshotSelector.bind(manager);

@@ -83,7 +83,7 @@ test('point-then-annotate picker, stale detection, and before/after verify work 
   expect(picked.note).toBe('increase padding');
   expect(picked.sections.dom.status).toBe('captured'); expect(picked.sections.screenshot.status).toBe('not_requested');
 
-  const fresh = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', includeHoverState: true } });
+  const fresh = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', includeHoverState: true, clearAfterRead: false } });
   expect(JSON.parse((fresh.content as Array<{ text: string }>)[0].text).enrichment.hover.status).toBe('captured');
 
   // Mutate style and verify Before vs After delta
