@@ -121,7 +121,9 @@ export async function diagnoseInteractSelector(
 export function throwElementNotReady(rawSelector: string, diag: InteractSelectorDiagnostics, cause?: unknown): never {
   const hint = diag.matchedInDom > 0 && !diag.visible
     ? `Selector "${rawSelector}" matched ${diag.matchedInDom} element(s) in the DOM, but it is hidden${diag.hiddenByAncestor ? ` inside "${diag.hiddenByAncestor}"` : ''}. Open its parent menu/accordion first or pick one of the visible candidates.`
-    : `Selector "${rawSelector}" was not found or not visible.${diag.candidates?.length ? ` Try one of the candidate selectors: ${diag.candidates.map(c => c.selector).join(', ')}.` : ''}`;
+    : diag.matchedInDom > 0 && diag.visible
+      ? `Selector "${rawSelector}" matched ${diag.matchedInDom} visible element(s), but the element could not receive the interaction (it may be disabled, obscured, or detached mid-action).`
+      : `Selector "${rawSelector}" was not found or not visible.${diag.candidates?.length ? ` Try one of the candidate selectors: ${diag.candidates.map(c => c.selector).join(', ')}.` : ''}`;
 
   throw new SpectorError(
     'ELEMENT_NOT_READY',

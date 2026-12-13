@@ -160,9 +160,38 @@ export async function runAccessibilityForensics(
       return txt.slice(0, 40);
     };
 
+    const getNodeAccessibleText = (node) => {
+      if (!node) return '';
+      const ariaLabel = node.getAttribute && node.getAttribute('aria-label');
+      if (ariaLabel && ariaLabel.trim()) return ariaLabel.trim();
+      const text = (node.textContent || '').trim();
+      if (text) return text;
+      if (typeof node.querySelector === 'function') {
+        const img = node.querySelector('img[alt]');
+        if (img && img.getAttribute('alt') && img.getAttribute('alt').trim()) {
+          return img.getAttribute('alt').trim();
+        }
+        const labeled = node.querySelector('[aria-label]');
+        if (labeled && labeled.getAttribute('aria-label') && labeled.getAttribute('aria-label').trim()) {
+          return labeled.getAttribute('aria-label').trim();
+        }
+        const svgTitle = node.querySelector('svg title');
+        if (svgTitle && svgTitle.textContent && svgTitle.textContent.trim()) {
+          return svgTitle.textContent.trim();
+        }
+      }
+      return '';
+    };
+
     const hasAccessibleName = (el, tag) => {
       const ariaLabelledBy = el.getAttribute && el.getAttribute('aria-labelledby');
-      if (ariaLabelledBy && ariaLabelledBy.trim()) return true;
+      if (ariaLabelledBy && ariaLabelledBy.trim() && typeof document.getElementById === 'function') {
+        const ids = ariaLabelledBy.trim().split(/\s+/);
+        for (let idx = 0; idx < ids.length; idx++) {
+          const refEl = document.getElementById(ids[idx]);
+          if (refEl && getNodeAccessibleText(refEl)) return true;
+        }
+      }
       const ariaLabel = el.getAttribute && el.getAttribute('aria-label');
       if (ariaLabel && ariaLabel.trim()) return true;
       const title = el.getAttribute && el.getAttribute('title');
@@ -184,14 +213,17 @@ export async function runAccessibilityForensics(
         if (placeholder && placeholder.trim()) return true;
         if (el.id && typeof document.querySelector === 'function') {
           try {
-            if (document.querySelector('label[for="' + el.id.replace(/"/g, '\\\\"') + '"]')) return true;
+            const labelEl = document.querySelector('label[for="' + el.id.replace(/"/g, '\\\\"') + '"]');
+            if (labelEl && getNodeAccessibleText(labelEl)) return true;
           } catch {}
         }
-        if (typeof el.closest === 'function' && el.closest('label')) return true;
+        if (typeof el.closest === 'function') {
+          const wrappingLabel = el.closest('label');
+          if (wrappingLabel && getNodeAccessibleText(wrappingLabel)) return true;
+        }
         return false;
       }
-      const text = (el.textContent || '').trim();
-      if (text) return true;
+      if (getNodeAccessibleText(el)) return true;
       return false;
     };
 

@@ -140,6 +140,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       const scope: DiagnoseRuntimeScope = runtimeScope ?? 'active-tab';
       const detailMode: DiagnoseDetailMode = detail ?? 'compact';
       if (detailMode === 'interactive') {
+        const escapedRootSelector = rootSelector ? escapeTailwindSelector(rootSelector) : undefined;
         const interactive = await evaluateInPage(page, (rootSel?: string) => {
           const root = rootSel ? document.querySelector(rootSel) : document;
           if (!root) return { elements: [], totalMatched: 0, truncated: false };
@@ -180,7 +181,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
             });
           }
           return { elements, totalMatched, truncated: totalMatched > MAX_ITEMS };
-        }, rootSelector);
+        }, escapedRootSelector);
         const metadata = await manager.captureMetadata(page, rootSelector);
         manager.assertTarget(page, operationUrl);
         return enforceResponseBudget(jsonResponse({

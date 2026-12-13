@@ -135,7 +135,24 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
                 await locator.fill(value!, { timeout });
               }
             } catch (err) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              if (action === 'fill' && /not an <input>|not editable|cannot be filled/i.test(errMsg)) {
+                throw new SpectorError(
+                  'INVALID_TOOL_INPUT',
+                  `Element "${rawSelector}" is not editable and cannot be filled.`,
+                  'Target an <input>, <textarea>, or [contenteditable] element for action "fill".',
+                  { cause: err, details: { selector: rawSelector, action } }
+                );
+              }
               const diag = await diagnoseInteractSelector(page, rawSelector, escaped, isEngine);
+              if (diag.matchedInDom > 0 && diag.visible && /timeout|timed out/i.test(errMsg)) {
+                throw new SpectorError(
+                  'OPERATION_TIMEOUT',
+                  `Action "${action}" timed out on visible element "${rawSelector}".`,
+                  'The element was found and visible, but the action timed out (it may be disabled, obscured by another element, or animating).',
+                  { cause: err, details: { selector: rawSelector, action, matchedInDom: diag.matchedInDom, visible: diag.visible } }
+                );
+              }
               throwElementNotReady(rawSelector, diag, err);
             }
           } else if (action === 'press' && rawKey) {
@@ -154,7 +171,24 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
               try {
                 await locator.press(rawKey, { timeout });
               } catch (err) {
+                const errMsg = err instanceof Error ? err.message : String(err);
+                if (/unknown key/i.test(errMsg)) {
+                  throw new SpectorError(
+                    'INVALID_TOOL_INPUT',
+                    `Unknown keyboard key "${rawKey}".`,
+                    'Use a valid Playwright/DOM key name such as "Enter", "Escape", "Tab", or "ArrowDown".',
+                    { cause: err, details: { selector: rawSelector, key: rawKey } }
+                  );
+                }
                 const diag = await diagnoseInteractSelector(page, rawSelector, escaped, isEngine);
+                if (diag.matchedInDom > 0 && diag.visible && /timeout|timed out/i.test(errMsg)) {
+                  throw new SpectorError(
+                    'OPERATION_TIMEOUT',
+                    `Action "press" timed out on visible element "${rawSelector}".`,
+                    'The element was found and visible, but the key press timed out.',
+                    { cause: err, details: { selector: rawSelector, key: rawKey, matchedInDom: diag.matchedInDom, visible: diag.visible } }
+                  );
+                }
                 throwElementNotReady(rawSelector, diag, err);
               }
             } else {

@@ -1,7 +1,7 @@
 const PSEUDO_CLASS_NAMES =
   'active|any-link|autofill|checked|default|disabled|empty|enabled|first-child|first-of-type|focus|focus-visible|focus-within|fullscreen|has|hover|indeterminate|invalid|is|last-child|last-of-type|link|local-link|modal|not|nth-child|nth-last-child|nth-last-of-type|nth-of-type|only-child|only-of-type|optional|paused|picture-in-picture|placeholder-shown|playing|read-only|read-write|required|root|scope|target|user-invalid|user-valid|valid|visited|where';
 
-const PSEUDO_RE = new RegExp(`^(?:${PSEUDO_CLASS_NAMES})(?:\\(|$)`);
+const PSEUDO_CHAIN_RE = new RegExp(`^(?:::(?:[a-zA-Z][a-zA-Z0-9-]*)|:(?:${PSEUDO_CLASS_NAMES}))+(?:\\(|$)`);
 
 const PLAYWRIGHT_ENGINE_PREFIX_RE = /^(?:text|role|xpath|css|id|data-testid|data-test|data-cy)\s*=/i;
 
@@ -40,7 +40,7 @@ export function escapeTailwindSelector(selector: string): string {
           (
             className[offset + 1] === ':' ||
             (offset > 0 && className[offset - 1] === ':') ||
-            PSEUDO_RE.test(className.slice(offset + 1))
+            PSEUDO_CHAIN_RE.test(className.slice(offset))
           )
         ) {
           return char;

@@ -102,7 +102,7 @@ const EXTERNAL_ERROR_MATCHERS: ReadonlyArray<{ pattern: RegExp; code: SpectorErr
   { pattern: /selector|not visible|not attached to dom|no element/, code: 'ELEMENT_NOT_READY' },
   { pattern: /tab .*not found|out of bounds|no open tabs/, code: 'TAB_NOT_FOUND' },
   { pattern: /timeout|timed out/, code: 'OPERATION_TIMEOUT' },
-  { pattern: /required|invalid|unsupported|unknown action/, code: 'INVALID_TOOL_INPUT' }
+  { pattern: /required|invalid|unsupported|unknown action|unknown key|not editable|not an <input>/, code: 'INVALID_TOOL_INPUT' }
 ];
 
 function classifyExternalError(error: unknown): SpectorErrorCode {
