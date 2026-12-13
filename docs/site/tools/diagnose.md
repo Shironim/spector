@@ -37,7 +37,7 @@ When scanning large pages without `rootSelector` and the DOM exceeds `maxElement
 
 ## Accessibility & Exclusions
 
-**Best-effort accessible names:** In v1.2.1, a non-empty `aria-labelledby` can be treated as a name even when none of its IDs exist. An empty `missingNames` list does not prove every control is named. Confirm suspicious cases in the browser's accessibility tree.
+**Best-effort accessible names:** `aria-labelledby` references, `label[for]` associations, and wrapping `<label>` elements are resolved against their non-empty accessible text (`aria-label`, text content, `img[alt]`, or `svg title`). An empty `missingNames` list still does not prove every control is named; confirm edge cases in the browser's accessibility tree.
 
 - **WCAG 2.2 Tiered Touch Targets:** Checked when `viewport === "mobile"`, `breakpoints` includes `"mobile"`, or `clientWidth <= 768`. Non-inline interactive elements smaller than `24×24 px` report `severity: "error"` (`minRequired: 24`), while targets `24–43 px`—or inline `<a>` / `[role="link"]` targets under `44 px`—report `severity: "advisory"` (`minRequired: 44`).
 - **Decorative Exclusions:** Nodes with `aria-hidden="true"` (or inside an `aria-hidden="true"` ancestor) are excluded from heading, missing-name, touch-target, and non-interactive contrast checks. Pure separator glyphs matching `/^[\s|/•·—–\-]+$/` are skipped from contrast checks.
