@@ -118,6 +118,21 @@ export function parseChecksumForAsset(checksumsText: string, assetName: string):
   return null;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  fetchFn: typeof fetch,
+  timeoutMs: number,
+  init?: RequestInit
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchFn(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchLatestNpmVersion(
   pkgName: string,
   fetchFn: typeof fetch,
@@ -216,7 +231,7 @@ export async function handleSpectorUpdate(
     const assetName = resolveReleaseAssetName(BINARY_PREFIX, platform, arch);
     const baseUrl = `https://github.com/${GITHUB_REPO}/releases/download/v${targetVersion}`;
 
-    const checksumRes = await fetchFn(`${baseUrl}/checksums.txt`);
+    const checksumRes = await fetchWithTimeout(`${baseUrl}/checksums.txt`, fetchFn, timeoutMs);
     if (!checksumRes.ok) {
       throw new Error(`Failed to fetch checksums.txt for v${targetVersion} (HTTP ${checksumRes.status}).`);
     }
@@ -225,7 +240,7 @@ export async function handleSpectorUpdate(
       throw new Error(`Checksum entry for ${assetName} not found in v${targetVersion} checksums.txt.`);
     }
 
-    const binRes = await fetchFn(`${baseUrl}/${assetName}`);
+    const binRes = await fetchWithTimeout(`${baseUrl}/${assetName}`, fetchFn, timeoutMs);
     if (!binRes.ok) {
       throw new Error(`Failed to download ${assetName} for v${targetVersion} (HTTP ${binRes.status}).`);
     }

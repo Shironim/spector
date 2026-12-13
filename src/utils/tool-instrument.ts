@@ -22,7 +22,7 @@ const MAX_SANITIZE_DEPTH = 5;
 export function instrumentHandler<TArgs = Record<string, unknown>>(
   toolName: string,
   handler: (args: TArgs) => Promise<McpToolResponse>,
-  execute: (operation: () => Promise<McpToolResponse>) => Promise<McpToolResponse> = operation => operation()
+  execute: (operation: () => Promise<McpToolResponse>, args: TArgs) => Promise<McpToolResponse> = operation => operation()
 ): (args: TArgs) => Promise<McpToolResponse> {
   return async (args: TArgs): Promise<McpToolResponse> => {
     const start = Date.now();
@@ -30,7 +30,7 @@ export function instrumentHandler<TArgs = Record<string, unknown>>(
 
     return await runWithSpectorTelemetry(async () => {
       try {
-        const response = enforceResponseBudget(await execute(() => handler(args)));
+        const response = enforceResponseBudget(await execute(() => handler(args), args));
         const durationMs = Date.now() - start;
         if (response.isError) {
           const textItem = response.content?.find((c): c is { type: 'text'; text: string } => c.type === 'text');

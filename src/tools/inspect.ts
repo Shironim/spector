@@ -241,6 +241,6 @@ export function registerInspectTools(
       return effectiveHideSelectors.length > 0
         ? await manager.withHiddenSelectors(effectiveHideSelectors, runCapture, page)
         : await runCapture();
-    }, operation => manager.runBrowserOperation(operation))
+    }, (operation, args) => manager.runBrowserOperation(operation, false, args.timeoutMs))
   );
 }

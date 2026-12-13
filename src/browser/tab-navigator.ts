@@ -68,6 +68,21 @@ const BLOCKED_METADATA_HOSTS = new Set([
   '[fd00:ec2::254]'
 ]);
 
+function extractMappedIpv4(hostname: string): string | null {
+  const bare = hostname.startsWith('[') && hostname.endsWith(']')
+    ? hostname.slice(1, -1)
+    : hostname;
+  const lower = bare.toLowerCase();
+  if (!lower.startsWith('::ffff:')) return null;
+  const dotted = lower.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (dotted) return dotted[1]!;
+  const hex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (!hex) return null;
+  const hi = parseInt(hex[1]!, 16);
+  const lo = parseInt(hex[2]!, 16);
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
 function parseAllowedOrigins(raw?: string): Set<string> | undefined {
   const value = raw?.trim();
   if (!value) return undefined;
@@ -119,7 +134,8 @@ export function validateNavigationUrl(rawUrl: string, currentUrl?: string, allow
   }
 
   const host = parsed.hostname.toLowerCase();
-  if (BLOCKED_METADATA_HOSTS.has(host)) {
+  const mappedIpv4 = extractMappedIpv4(host);
+  if (BLOCKED_METADATA_HOSTS.has(host) || (mappedIpv4 !== null && BLOCKED_METADATA_HOSTS.has(mappedIpv4))) {
     throw new SpectorError(
       'NAVIGATION_DENIED',
       `Navigation to internal metadata host "${host}" is blocked.`

@@ -121,10 +121,29 @@ export async function withCdpSession<T>(
   operation: string,
   fn: (cdp: CDPSession) => Promise<T>
 ): Promise<T> {
-  const cdp = await page.context().newCDPSession(page);
+  let cdp: CDPSession | undefined;
+  let timedOut = false;
+  const sessionPromise = page.context().newCDPSession(page).then(session => {
+    if (timedOut) {
+      void session.detach().catch(() => {});
+    } else {
+      cdp = session;
+    }
+    return session;
+  });
+
   try {
-    return await withDeadline(fn(cdp), timeoutMs, operation);
+    return await withDeadline(
+      sessionPromise.then(session => fn(session)),
+      timeoutMs,
+      operation
+    );
+  } catch (error) {
+    timedOut = true;
+    throw error;
   } finally {
-    await cdp.detach().catch(() => {});
+    if (cdp) {
+      await cdp.detach().catch(() => {});
+    }
   }
 }

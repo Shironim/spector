@@ -334,7 +334,7 @@ export class CdpSessionManager {
     }
 
     try {
-      if (this.browser) await this.disconnect();
+      if (this.browser) await this.disconnectInternal();
 
       const browser = await this.connectOrLaunchBrowser(targetUrl, autoLaunch, headless, profileKey);
       let context: BrowserContext;
@@ -726,6 +726,12 @@ export class CdpSessionManager {
   }
 
   public async disconnect(): Promise<void> {
+    const { next, updatedTail } = serializeQueue(this.attachQueue, () => this.disconnectInternal());
+    this.attachQueue = updatedTail;
+    return next;
+  }
+
+  private async disconnectInternal(): Promise<void> {
     this.documents.clear();
     this.diagnoseBaselines.clear();
     if (this.pendingPageSetups.size > 0) {
