@@ -4,6 +4,7 @@ import { CdpSessionManager } from '../browser/cdp-session.js';
 import { runLayoutForensics } from '../analyzers/layout-forensics.js';
 import { runAccessibilityForensics } from '../analyzers/accessibility-forensics.js';
 import { runTokenAudit } from '../analyzers/token-audit.js';
+import { runPerformanceProfile } from '../analyzers/performance-profiler.js';
 import { explainCssCascade } from '../analyzers/cdp-styles.js';
 import { escapeTailwindSelector } from '../utils/selector.js';
 import type {
@@ -70,6 +71,11 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       .optional()
       .default(false)
       .describe('Include quantitative design-token distribution (typography, colors, radii, spacing, :root CSS variables, slopSignals) for UI consistency auditing (default: false)'),
+    includePerformance: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe('Include lightweight navigation timing (TTFB, DOMContentLoaded, load), CLS, long tasks, and live DOM node count (default: false)'),
     cascadeProperties: z
       .array(z.string())
       .optional()
@@ -125,6 +131,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       includeCascade?: boolean;
       includeAccessibility?: boolean;
       includeTokens?: boolean;
+      includePerformance?: boolean;
       cascadeProperties?: string[];
       runtimeScope?: DiagnoseRuntimeScope;
       detail?: DiagnoseDetailMode;
@@ -132,7 +139,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       colorScheme?: 'light' | 'dark';
       colorSchemes?: Array<'light' | 'dark'>;
       reducedMotion?: boolean;
-    }>('spector_diagnose', async ({ selector, rootSelector, maxElements, breakpoints, consoleLevel, clearLogs, includeCascade, includeAccessibility, includeTokens, cascadeProperties, runtimeScope, detail, viewport, colorScheme, colorSchemes, reducedMotion }) => {
+    }>('spector_diagnose', async ({ selector, rootSelector, maxElements, breakpoints, consoleLevel, clearLogs, includeCascade, includeAccessibility, includeTokens, includePerformance, cascadeProperties, runtimeScope, detail, viewport, colorScheme, colorSchemes, reducedMotion }) => {
       const page = await manager.ensurePage();
       const operationUrl = manager.pageUrl(page);
 
@@ -224,10 +231,13 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
           const designTokens = includeTokens === true
             ? await runTokenAudit(page, forensicsOptions)
             : undefined;
+          const performance = includePerformance === true
+            ? await runPerformanceProfile(page, manager.remainingTime(TIMEOUTS.CDP_CONNECT_MS))
+            : undefined;
           const cssCascade = selector && includeCascade !== false
             ? await explainCssCascade(page, selector, cascadeProperties, manager.remainingTime(TIMEOUTS.CDP_CONNECT_MS))
             : undefined;
-          return { layoutForensics, accessibility, designTokens, cssCascade };
+          return { layoutForensics, accessibility, designTokens, performance, cssCascade };
         };
 
         const { result: primary, dims: primaryViewportDims } = await runWithOptionalViewport(async () => ({
@@ -321,6 +331,7 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
         layoutForensics: primary.layoutForensics,
         ...(primary.accessibility ? { accessibility: primary.accessibility } : {}),
         ...(primary.designTokens ? { designTokens: primary.designTokens } : {}),
+        ...(primary.performance ? { performance: primary.performance } : {}),
         ...(primary.cssCascade ? { cssCascade: primary.cssCascade } : {}),
         ...(breakpointAudits ? { breakpointAudits } : {}),
         ...(themeAudits && themeAudits.length > 0 ? { themeAudits } : {})

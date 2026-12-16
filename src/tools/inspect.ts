@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CdpSessionManager } from '../browser/cdp-session.js';
-import type { McpToolContent } from '../types.js';
+import type { McpToolContent, ScreenshotWaitUntil } from '../types.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import type { BreakpointPreset } from '../constants.js';
 import { instrumentHandler } from '../utils/tool-instrument.js';
@@ -60,6 +60,10 @@ export function registerInspectTools(
       .max(120000)
       .optional()
       .describe('Optional screenshot capture timeout in milliseconds (default: 15000).'),
+    waitUntil: z
+      .enum(['none', 'domcontentloaded', 'load', 'networkidle'])
+      .optional()
+      .describe('Optional page load state to wait for before capturing ("none" default, "domcontentloaded", "load", or "networkidle").'),
     format: z
       .enum(['png', 'jpeg', 'webp'])
       .optional()
@@ -99,9 +103,10 @@ export function registerInspectTools(
       hideDevtoolsOverlays?: boolean;
       hideSelectors?: string[];
       timeoutMs?: number;
+      waitUntil?: ScreenshotWaitUntil;
       format?: 'png' | 'jpeg' | 'webp';
       quality?: number;
-    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors, timeoutMs, format, quality }) => {
+    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors, timeoutMs, waitUntil, format, quality }) => {
       const imageFormat = format ?? 'png';
       const mimeType = `image/${imageFormat}` as const;
       const page = await manager.ensurePage();
@@ -129,7 +134,7 @@ export function registerInspectTools(
       const runCapture = async () => {
         if (resolvedThemes.length === 1 && !hasBreakpoints) {
           return await manager.withEmulatedMedia({ colorScheme: resolvedThemes[0], reducedMotion }, async () => {
-            const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality });
+            const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality, waitUntil });
             manager.assertTarget(page, operationUrl);
             const metadata = await manager.captureMetadata(page, selector);
             manager.assertTarget(page, operationUrl);
@@ -170,7 +175,7 @@ export function registerInspectTools(
                 let buffer: Buffer | undefined;
                 let errorCode: string | undefined;
                 try {
-                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality });
+                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality, waitUntil });
                 } catch (error) {
                   manager.assertTarget(page, operationUrl);
                   if (!(error instanceof SpectorError) || error.code !== 'ELEMENT_NOT_READY') throw error;
@@ -204,7 +209,7 @@ export function registerInspectTools(
               }
             } else {
               totalAttempts++;
-              const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality });
+              const buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality, waitUntil });
               manager.assertTarget(page, operationUrl);
               const metadata = await manager.captureMetadata(page, selector);
               manager.assertTarget(page, operationUrl);

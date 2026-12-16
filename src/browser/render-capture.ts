@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Page, Frame, CDPSession } from 'playwright-core';
 import { TIMEOUTS, TOKEN_BUDGETS, VIEWPORT_PRESETS, type BreakpointPreset } from '../constants.js';
-import type { EmulatedMediaOptions } from '../types.js';
+import type { EmulatedMediaOptions, ScreenshotWaitUntil } from '../types.js';
 import { escapeTailwindSelector } from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
@@ -22,6 +22,70 @@ export const DEVTOOLS_OVERLAY_SELECTORS: readonly string[] = [
   '.tsqd-parent-container'
 ];
 
+export type ScreenshotTimeoutPhase = 'waitUntil' | 'evaluate' | 'cdp_capture';
+
+export interface ScreenshotTimeoutDiagnostics extends Record<string, unknown> {
+  phase: ScreenshotTimeoutPhase;
+  timeoutMs: number;
+  pageResponsive: boolean;
+  readyState?: string;
+  fontsStatus?: string;
+}
+
+export function isTimeoutError(err: unknown): boolean {
+  if (err instanceof SpectorError && err.code === 'OPERATION_TIMEOUT') return true;
+  if (err instanceof Error && (err.name === 'TimeoutError' || /timed?\s*out/i.test(err.message))) return true;
+  return false;
+}
+
+export async function collectTimeoutDiagnostics(
+  page: Page,
+  phase: ScreenshotTimeoutPhase,
+  timeoutMs: number
+): Promise<ScreenshotTimeoutDiagnostics> {
+  const probeTimeoutMs = Math.max(100, Math.min(500, timeoutMs));
+  try {
+    const probe = await evaluateInPage(
+      page,
+      () => ({
+        readyState: typeof document !== 'undefined' ? document.readyState : 'unavailable',
+        fontsStatus: typeof document !== 'undefined' && document.fonts ? String(document.fonts.status) : 'unavailable'
+      }),
+      undefined,
+      { timeoutMs: probeTimeoutMs }
+    );
+    return {
+      phase,
+      timeoutMs,
+      pageResponsive: true,
+      readyState: probe?.readyState ?? 'unknown',
+      fontsStatus: probe?.fontsStatus ?? 'unknown'
+    };
+  } catch {
+    return {
+      phase,
+      timeoutMs,
+      pageResponsive: false
+    };
+  }
+}
+
+export function formatTimeoutError(
+  phase: ScreenshotTimeoutPhase,
+  timeoutMs: number,
+  diagnostics: ScreenshotTimeoutDiagnostics,
+  cause: unknown
+): SpectorError {
+  const readyState = diagnostics.readyState ?? 'unknown';
+  const fontsStatus = diagnostics.fontsStatus ?? 'unknown';
+  const responsiveSuffix = diagnostics.pageResponsive ? '' : ', pageResponsive=false';
+  const message = `Screenshot capture timed out during phase "${phase}" after ${timeoutMs}ms (readyState=${readyState}, fontsStatus=${fontsStatus}${responsiveSuffix}).`;
+  return new SpectorError('OPERATION_TIMEOUT', message, undefined, {
+    cause,
+    details: diagnostics
+  });
+}
+
 export class RenderCapture {
   public constructor(
     private readonly operations: BrowserOperationEngine,
@@ -31,7 +95,7 @@ export class RenderCapture {
 
   public async captureScreenshotBuffer(
     page: Page,
-    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number; format?: 'png' | 'jpeg' | 'webp'; quality?: number } = {}
+    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number; format?: 'png' | 'jpeg' | 'webp'; quality?: number; waitUntil?: ScreenshotWaitUntil } = {}
   ): Promise<Buffer> {
     return this.operations.run(page, () => this.captureProductScreenshot(page, options), { timeoutMs: options.timeoutMs });
   }
@@ -45,9 +109,26 @@ export class RenderCapture {
       timeoutMs?: number;
       format?: 'png' | 'jpeg' | 'webp';
       quality?: number;
+      waitUntil?: ScreenshotWaitUntil;
     } = {}
   ): Promise<Buffer> {
-    const timeout = this.operations.remainingTime(options.timeoutMs ?? TIMEOUTS.SCREENSHOT_DEFAULT_MS);
+    const requestedTimeout = options.timeoutMs ?? TIMEOUTS.SCREENSHOT_DEFAULT_MS;
+    const remaining = () => this.operations.remainingTime(requestedTimeout);
+
+    if (options.waitUntil && options.waitUntil !== 'none') {
+      const waitTimeout = remaining();
+      try {
+        await page.waitForLoadState(options.waitUntil, { timeout: waitTimeout });
+      } catch (err) {
+        if (isTimeoutError(err)) {
+          const diagnostics = await collectTimeoutDiagnostics(page, 'waitUntil', waitTimeout);
+          throw formatTimeoutError('waitUntil', waitTimeout, diagnostics, err);
+        }
+        throw err;
+      }
+    }
+
+    const timeout = remaining();
     let clip = options.clip;
     if (!clip && options.selector) {
       const effectiveSelector = escapeTailwindSelector(options.selector);
@@ -62,18 +143,46 @@ export class RenderCapture {
           { cause: err }
         );
       }
-      await locator.scrollIntoViewIfNeeded({ timeout });
+      await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
       const box = await locator.boundingBox();
       if (!box || box.width <= 0 || box.height <= 0) throw new SpectorError('ELEMENT_NOT_READY', 'Element has no capture area.');
-      const scroll = await evaluateInPage(page, () => ({ x: scrollX, y: scrollY }));
-      clip = { x: box.x + scroll.x, y: box.y + scroll.y, width: box.width, height: box.height };
+      const evalTimeout = remaining();
+      try {
+        const scroll = await evaluateInPage(page, () => ({ x: scrollX, y: scrollY }), undefined, { timeoutMs: evalTimeout });
+        clip = { x: box.x + scroll.x, y: box.y + scroll.y, width: box.width, height: box.height };
+      } catch (err) {
+        if (isTimeoutError(err)) {
+          const diagnostics = await collectTimeoutDiagnostics(page, 'evaluate', evalTimeout);
+          throw formatTimeoutError('evaluate', evalTimeout, diagnostics, err);
+        }
+        throw err;
+      }
     }
     if (!clip) {
-      clip = await evaluateInPage(page, fullPage => fullPage
-        ? { x: 0, y: 0, width: Math.max(innerWidth, document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0), height: Math.max(innerHeight, document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0) }
-        : { x: scrollX, y: scrollY, width: innerWidth, height: innerHeight }, options.fullPage ?? false);
+      const evalTimeout = remaining();
+      try {
+        clip = await evaluateInPage(page, fullPage => fullPage
+          ? { x: 0, y: 0, width: Math.max(innerWidth, document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0), height: Math.max(innerHeight, document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0) }
+          : { x: scrollX, y: scrollY, width: innerWidth, height: innerHeight }, options.fullPage ?? false, { timeoutMs: evalTimeout });
+      } catch (err) {
+        if (isTimeoutError(err)) {
+          const diagnostics = await collectTimeoutDiagnostics(page, 'evaluate', evalTimeout);
+          throw formatTimeoutError('evaluate', evalTimeout, diagnostics, err);
+        }
+        throw err;
+      }
     }
-    const dpr = await evaluateInPage(page, () => window.devicePixelRatio);
+    const dprTimeout = remaining();
+    let dpr: number;
+    try {
+      dpr = await evaluateInPage(page, () => window.devicePixelRatio, undefined, { timeoutMs: dprTimeout });
+    } catch (err) {
+      if (isTimeoutError(err)) {
+        const diagnostics = await collectTimeoutDiagnostics(page, 'evaluate', dprTimeout);
+        throw formatTimeoutError('evaluate', dprTimeout, diagnostics, err);
+      }
+      throw err;
+    }
     if (![clip.x, clip.y, clip.width, clip.height, dpr].every(Number.isFinite) || clip.width <= 0 || clip.height <= 0 || dpr <= 0) {
       throw new SpectorError('ELEMENT_NOT_READY', 'Capture geometry is not finite and positive.');
     }
@@ -82,35 +191,44 @@ export class RenderCapture {
       throw new SpectorError('RESOURCE_LIMIT_EXCEEDED', 'Screenshot area exceeds the pixel budget.', undefined,
         { details: { pixels, limitPixels: TOKEN_BUDGETS.MAX_SCREENSHOT_PIXELS } });
     }
-    return await withCdpSession(page, timeout, 'Screenshot capture', async (cdp) => {
-      // Pause script execution during compositor readback so continuous rAF/canvas loops cannot starve fullPage capture.
-      let scriptPaused = false;
-      try {
-        await cdp.send('Emulation.setScriptExecutionDisabled', { value: true });
-        scriptPaused = true;
-      } catch {
-        // Best-effort: proceed even if the target does not support script pausing.
-      }
-      try {
-        // Playwright screenshots can restore cached viewport sizes over CDP breakpoint emulation.
-        const format = options.format ?? 'png';
-        const quality = format === 'png' ? undefined : Math.max(1, Math.min(100, Math.round(options.quality ?? 80)));
-        const result = await cdp.send('Page.captureScreenshot', {
-          format,
-          ...(quality !== undefined ? { quality } : {}),
-          captureBeyondViewport: true,
-          clip: { ...clip, scale: 1 }
-        });
-        if (Buffer.byteLength(result.data, 'base64') > TOKEN_BUDGETS.MAX_SCREENSHOT_BYTES) {
-          throw new SpectorError('RESOURCE_LIMIT_EXCEEDED', 'Screenshot exceeds the encoded image byte budget.');
+    const cdpTimeout = remaining();
+    try {
+      return await withCdpSession(page, cdpTimeout, 'Screenshot capture', async (cdp) => {
+        // Pause script execution during compositor readback so continuous rAF/canvas loops cannot starve fullPage capture.
+        let scriptPaused = false;
+        try {
+          await cdp.send('Emulation.setScriptExecutionDisabled', { value: true });
+          scriptPaused = true;
+        } catch {
+          // Best-effort: proceed even if the target does not support script pausing.
         }
-        return Buffer.from(result.data, 'base64');
-      } finally {
-        if (scriptPaused) {
-          await cdp.send('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {});
+        try {
+          // Playwright screenshots can restore cached viewport sizes over CDP breakpoint emulation.
+          const format = options.format ?? 'png';
+          const quality = format === 'png' ? undefined : Math.max(1, Math.min(100, Math.round(options.quality ?? 80)));
+          const result = await cdp.send('Page.captureScreenshot', {
+            format,
+            ...(quality !== undefined ? { quality } : {}),
+            captureBeyondViewport: true,
+            clip: { ...clip, scale: 1 }
+          });
+          if (Buffer.byteLength(result.data, 'base64') > TOKEN_BUDGETS.MAX_SCREENSHOT_BYTES) {
+            throw new SpectorError('RESOURCE_LIMIT_EXCEEDED', 'Screenshot exceeds the encoded image byte budget.');
+          }
+          return Buffer.from(result.data, 'base64');
+        } finally {
+          if (scriptPaused) {
+            await cdp.send('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {});
+          }
         }
+      });
+    } catch (err) {
+      if (isTimeoutError(err)) {
+        const diagnostics = await collectTimeoutDiagnostics(page, 'cdp_capture', cdpTimeout);
+        throw formatTimeoutError('cdp_capture', cdpTimeout, diagnostics, err);
       }
-    });
+      throw err;
+    }
   }
 
   public async withBreakpointMetrics<T>(

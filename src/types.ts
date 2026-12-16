@@ -487,6 +487,35 @@ export interface ThemeAuditItem {
   designTokens?: DesignTokenAuditReport;
 }
 
+export type ScreenshotWaitUntil = 'none' | 'domcontentloaded' | 'load' | 'networkidle';
+
+export interface PerformanceLongTaskItem {
+  name: string;
+  startTimeMs: number;
+  durationMs: number;
+}
+
+export interface PerformanceMetricsReport {
+  navigation: {
+    ttfbMs: number | null;
+    domContentLoadedMs: number | null;
+    loadEventEndMs: number | null;
+    navigationType: string | null;
+  };
+  cls: {
+    score: number;
+    entryCount: number;
+  };
+  longTasks: {
+    supported: boolean;
+    count: number;
+    totalDurationMs: number;
+    maxDurationMs: number;
+    entries: PerformanceLongTaskItem[];
+  };
+  domNodeCount: number;
+}
+
 export interface DiagnoseReport {
   detail?: DiagnoseDetailMode;
   url: string;
@@ -500,6 +529,7 @@ export interface DiagnoseReport {
   layoutForensics: LayoutForensicsReport;
   accessibility?: AccessibilityForensicsReport;
   designTokens?: DesignTokenAuditReport;
+  performance?: PerformanceMetricsReport;
   cssCascade?: CssCascadeReport;
   breakpointAudits?: BreakpointAuditItem[];
   themeAudits?: ThemeAuditItem[];

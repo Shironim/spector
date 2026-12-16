@@ -269,6 +269,7 @@ export function compactDiagnoseReport(report: DiagnoseReport): Record<string, un
     layoutForensics: compactLayoutForensics(report.layoutForensics),
     ...(report.accessibility ? { accessibility: compactAccessibility(report.accessibility) } : {}),
     ...(report.designTokens ? { designTokens: report.designTokens } : {}),
+    ...(report.performance ? { performance: report.performance } : {}),
     ...(report.cssCascade ? { cssCascade: report.cssCascade } : {}),
     ...(report.breakpointAudits ? { breakpointAudits: report.breakpointAudits.map(compactBreakpointAudit) } : {}),
     ...(report.themeAudits ? { themeAudits: report.themeAudits.map(compactThemeAudit) } : {}),
