@@ -1,0 +1,40 @@
+{
+  "schema_version": "1.0",
+  "id": "spector",
+  "name": "Spector MCP",
+  "packageName": "@dimassetoid/spector",
+  "binaryName": "spector",
+  "tagline": "Connects AI coding agents to live Chrome via CDP to pick elements (Alt+P), audit layout and WCAG 2.2 accessibility, and verify UI edits.",
+  "tools": [
+    {
+      "name": "spector_attach",
+      "description": "Attach to a running Chrome/Chromium instance over CDP, launch an isolated auto-profile, or connect to a shared daemon.",
+      "docPath": "/docs/tools/session-and-tabs"
+    },
+    {
+      "name": "spector_tabs",
+      "description": "List, select, navigate, reload, or close browser tabs with SSRF/origin allowlist enforcement.",
+      "docPath": "/docs/tools/session-and-tabs"
+    },
+    {
+      "name": "spector_picker",
+      "description": "Inspect live DOM elements interactively with Alt+P or CSS/text selectors, including computed styles and React/Vue component hints.",
+      "docPath": "/docs/tools/picker"
+    },
+    {
+      "name": "spector_diagnose",
+      "description": "Run single-call layout overflow, WCAG 2.2 contrast/a11y, console/network error, and CSS cascade diagnostics.",
+      "docPath": "/docs/tools/diagnose"
+    },
+    {
+      "name": "spector_capture_screenshot",
+      "description": "Capture element, viewport, or full-page screenshots with optional annotation overlays.",
+      "docPath": "/docs/tools/screenshots-and-interaction"
+    },
+    {
+      "name": "spector_interact",
+      "description": "Click, type, press keys, hover, scroll, or wait for selectors to reproduce and verify UI state transitions.",
+      "docPath": "/docs/tools/screenshots-and-interaction"
+    }
+  ]
+}
