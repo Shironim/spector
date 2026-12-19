@@ -272,7 +272,24 @@ export function tryAcquireSharedChromeLock(lockPath: string): boolean {
           stale = ageMs > CORRUPT_SHARED_CHROME_LOCK_GRACE_MS;
         }
         if (!stale) return false;
-        fs.unlinkSync(lockPath);
+        const stalePath = `${lockPath}.stale.${process.pid}.${Date.now()}`;
+        fs.renameSync(lockPath, stalePath);
+        try {
+          const movedSt = fs.lstatSync(stalePath);
+          if (movedSt.ino !== st.ino || movedSt.dev !== st.dev) {
+            // Restore raced live lock without overwriting any newer lock created meanwhile.
+            try {
+              fs.linkSync(stalePath, lockPath);
+            } catch {
+              // Another process already holds lockPath.
+            }
+            fs.unlinkSync(stalePath);
+            return false;
+          }
+          fs.unlinkSync(stalePath);
+        } catch {
+          // Best-effort cleanup of renamed stale lock file.
+        }
       } catch (innerErr: unknown) {
         if (getErrnoCode(innerErr) === 'ENOENT') {
           continue;

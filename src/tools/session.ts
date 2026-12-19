@@ -77,7 +77,7 @@ export function registerSessionTools(
     url: z
       .string()
       .optional()
-      .describe('Target URL substring/glob for action:"select", or absolute/relative URL for action:"navigate" (localhost/local dev or same-origin only)'),
+      .describe('Target URL substring/glob for action:"select", or absolute/relative http/https URL for action:"navigate" (metadata hosts blocked; restricted to SPECTOR_ALLOWED_ORIGINS when configured)'),
     title: z
       .string()
       .optional()

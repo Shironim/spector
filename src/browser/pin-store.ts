@@ -2,6 +2,14 @@ import type { ComparisonDiff, PickedElementInfo, PinQueueSummary } from '../type
 import { TOKEN_BUDGETS } from '../constants.js';
 import { computeComparisonDiff } from '../analyzers/design-blueprint.js';
 
+const MAX_QUEUE_SCREENSHOT_BYTES = 12 * 1024 * 1024;
+
+function stripScreenshot(pin: PickedElementInfo): PickedElementInfo {
+  if (pin.screenshotBase64 === undefined) return pin;
+  const { screenshotBase64: _image, ...rest } = pin;
+  return rest;
+}
+
 export class PinStore {
   private queue: PickedElementInfo[] = [];
   private verificationBaseline: PickedElementInfo[] = [];
@@ -62,6 +70,20 @@ export class PinStore {
     if (this.queue.length > TOKEN_BUDGETS.MAX_PIN_QUEUE) {
       this.queue.shift();
     }
+
+    let totalScreenshotBytes = 0;
+    for (const item of this.queue) {
+      if (item.screenshotBase64) totalScreenshotBytes += item.screenshotBase64.length;
+    }
+    if (totalScreenshotBytes > MAX_QUEUE_SCREENSHOT_BYTES) {
+      for (const item of this.queue) {
+        if (totalScreenshotBytes <= MAX_QUEUE_SCREENSHOT_BYTES) break;
+        if (item.screenshotBase64) {
+          totalScreenshotBytes -= item.screenshotBase64.length;
+          delete item.screenshotBase64;
+        }
+      }
+    }
   }
 
   public getPins(clearAfterRead = false, includeScreenshot = true): { pins: PickedElementInfo[]; comparison?: ComparisonDiff } | null {
@@ -72,7 +94,7 @@ export class PinStore {
     const comparison = this.buildComparison(pins);
 
     if (clearAfterRead) {
-      this.verificationBaseline = structuredClone(this.queue);
+      this.verificationBaseline = structuredClone(this.queue.map(stripScreenshot));
       this.queue = [];
     }
 
@@ -101,7 +123,7 @@ export class PinStore {
     const ids = new Set(pins.map(pin => pin.id));
     const matched = this.queue.filter(pin => ids.has(pin.id));
     if (matched.length > 0) {
-      this.verificationBaseline = structuredClone(matched);
+      this.verificationBaseline = structuredClone(matched.map(stripScreenshot));
     }
     this.queue = this.queue.filter(pin => !ids.has(pin.id));
   }

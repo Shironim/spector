@@ -228,9 +228,50 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
     expect(store.listForVerify().length).toBe(0);
   });
 
+  test('PinStore omits screenshotBase64 from verificationBaseline and enforces queue screenshot byte cap', () => {
+    const store = new PinStore();
+    const bigShot = 'a'.repeat(5 * 1024 * 1024);
+    store.add({
+      id: 'p1',
+      role: 'reference',
+      pinMode: 'element',
+      tag: 'div',
+      selector: '#a',
+      screenshotBase64: bigShot,
+    });
+    store.add({
+      id: 'p2',
+      role: 'target',
+      pinMode: 'element',
+      tag: 'div',
+      selector: '#b',
+      screenshotBase64: bigShot,
+    });
+    store.add({
+      id: 'p3',
+      role: 'item',
+      pinMode: 'element',
+      tag: 'div',
+      selector: '#c',
+      screenshotBase64: bigShot,
+    });
+
+    const delivered = store.getPins(true, true);
+    expect(delivered?.pins.length).toBe(3);
+    // Oldest screenshot should have been evicted to stay within 12 MB cap.
+    expect(delivered?.pins.find(p => p.id === 'p1')?.screenshotBase64).toBeUndefined();
+    expect(delivered?.pins.find(p => p.id === 'p2')?.screenshotBase64).toBeDefined();
+    expect(delivered?.pins.find(p => p.id === 'p3')?.screenshotBase64).toBeDefined();
+
+    // Archived baseline must never retain screenshotBase64.
+    const baseline = store.listForVerify();
+    expect(baseline.every(p => p.screenshotBase64 === undefined)).toBe(true);
+  });
+
   test('OVERLAY_ENGINE_SCRIPT exposes v6 cross-tab queue bridge and Add & Send promotion', async () => {
-    const { OVERLAY_ENGINE_SCRIPT } = await import('../../src/browser/overlay-script.js');
-    expect(OVERLAY_ENGINE_SCRIPT).toContain('__version: 6');
+    const { OVERLAY_ENGINE_SCRIPT, OVERLAY_VERSION } = await import('../../src/browser/overlay-script.js');
+    expect(OVERLAY_ENGINE_SCRIPT).toContain(`window.__spectorOverlay.__version === ${OVERLAY_VERSION}`);
+    expect(OVERLAY_ENGINE_SCRIPT).toContain(`__version: ${OVERLAY_VERSION}`);
     expect(OVERLAY_ENGINE_SCRIPT).toContain('__spector_get_queue_summary');
     expect(OVERLAY_ENGINE_SCRIPT).toContain('__spector_clear_queue');
     expect(OVERLAY_ENGINE_SCRIPT).toContain('Add & Send');

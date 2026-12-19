@@ -38,8 +38,8 @@ const SPECTOR_ERROR_CATALOG: Record<SpectorErrorCode, ErrorCatalogEntry> = {
     defaultRecommendation: 'List tabs and explicitly select the intended target, then verify its URL before continuing.'
   },
   NAVIGATION_DENIED: {
-    reason: 'Navigation to this URL is blocked by Spector read-safe origin policy.',
-    defaultRecommendation: 'Navigate only to local dev hosts (localhost, 127.0.0.1, ::1, *.test, *.local) or same-origin routes of the active tab.'
+    reason: 'Navigation to this URL is blocked by Spector navigation policy.',
+    defaultRecommendation: 'Use a valid http/https URL not blocked by metadata host rules, or add the origin to SPECTOR_ALLOWED_ORIGINS when strict allowlist mode is enabled.'
   },
   CDP_ENDPOINT_DENIED: {
     reason: 'The configured Chrome debugging endpoint is blocked by Spector security policy.',

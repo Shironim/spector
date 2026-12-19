@@ -408,17 +408,23 @@ export class PickerCoordinator {
         this.deps.setActivePage(page);
 
         const documentId = this.deps.documents.id(page);
-        const collected = await this.collectAndStorePins(page, documentId, parsed.pins, {
-          includeScreenshot: true,
-          includeHoverState: item => item.role === 'target' || item.role === 'reference'
-        });
-        for (const pin of collected) {
-          logger.info('element_picked_via_hotkey', {
-            id: pin.id,
-            role: pin.role,
-            pinMode: pin.pinMode,
-            selector: pin.selector
+        try {
+          const collected = await this.collectAndStorePins(page, documentId, parsed.pins, {
+            includeScreenshot: true,
+            includeHoverState: item => item.role === 'target' || item.role === 'reference'
           });
+          for (const pin of collected) {
+            logger.info('element_picked_via_hotkey', {
+              id: pin.id,
+              role: pin.role,
+              pinMode: pin.pinMode,
+              selector: pin.selector
+            });
+          }
+        } catch (err) {
+          logger.error('hotkey_pick_failed', err, { documentId });
+          const message = err instanceof Error ? err.message : 'Failed to store pinned element.';
+          throw new Error(message.replace(/[\r\n]+/g, ' ').slice(0, 200));
         }
       });
     } catch {

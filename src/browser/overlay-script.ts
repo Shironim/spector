@@ -2,10 +2,12 @@ import { IN_BROWSER_CSS_SELECTOR_FN } from '../utils/selector.js';
 import { BLUEPRINT_LIMITS, IN_BROWSER_BLUEPRINT_EXTRACTOR_FN } from '../analyzers/design-blueprint.js';
 import { TOKEN_BUDGETS } from '../constants.js';
 
+export const OVERLAY_VERSION = 6;
+
 export function buildOverlayEngineScript(bridgeNonce?: string): string {
   return `
 (() => {
-  if (window.__spectorOverlay && window.__spectorOverlay.__version === 5) return;
+  if (window.__spectorOverlay && window.__spectorOverlay.__version === ${OVERLAY_VERSION}) return;
 
   const BRIDGE_NONCE = ${JSON.stringify(bridgeNonce ?? '')};
   ${IN_BROWSER_CSS_SELECTOR_FN}
@@ -745,7 +747,7 @@ export function buildOverlayEngineScript(bridgeNonce?: string): string {
   }
 
   window.__spectorOverlay = {
-    __version: 6,
+    __version: ${OVERLAY_VERSION},
     start: startOverlay
   };
 })();
