@@ -13,6 +13,7 @@ export interface SpectorToolCallEvent {
   server: 'spector';
   event: 'tool_call_completed' | 'tool_call_failed';
   tool: string;
+  trace_id?: string;
   duration_ms: number;
   status: 'success' | 'error';
   workspace_name: string;
@@ -128,6 +129,7 @@ export class SpectorTelemetryStore {
   public static recordToolResponse(
     meta: {
       tool: string;
+      traceId?: string;
       durationMs: number;
       status: 'success' | 'error';
       errorCode?: string;
@@ -145,7 +147,7 @@ export class SpectorTelemetryStore {
       const bytesOut = Buffer.byteLength(combinedText, 'utf8');
       const linesOut = combinedText ? combinedText.split('\n').length : 0;
       const responseBytes = Buffer.byteLength(JSON.stringify(response), 'utf8');
-      const bloatAlert = responseBytes >= this.BLOAT_BYTE_THRESHOLD;
+      const bloatAlert = bytesOut >= this.BLOAT_BYTE_THRESHOLD;
       const emptyResult = meta.status === 'success' && (response.content?.length ?? 0) === 0 ? true : undefined;
       const identity = computeWorkspaceIdentity(workspaceRoot);
       const mergedDomain: Record<string, SpectorDomainValue> = {
@@ -175,6 +177,7 @@ export class SpectorTelemetryStore {
         server: 'spector',
         event: meta.status === 'error' ? 'tool_call_failed' : 'tool_call_completed',
         tool: meta.tool.slice(0, 64),
+        ...(meta.traceId ? { trace_id: meta.traceId.slice(0, 128) } : {}),
         duration_ms: Math.max(0, Math.round(meta.durationMs)),
         status: meta.status,
         workspace_name: identity.workspace_name,
@@ -217,11 +220,13 @@ export class SpectorTelemetryStore {
       if (!existsSync(logDir)) {
         mkdirSync(logDir, { recursive: true, mode: 0o700 });
       }
-      if (existsSync(logPath)) {
+      try {
         const st = statSync(logPath);
         if (st.size + Buffer.byteLength(line, 'utf8') + 1 > this.MAX_LOG_SIZE_BYTES) {
           renameSync(logPath, `${logPath}.1`);
         }
+      } catch {
+        // File does not exist yet or rotated concurrently; fall through to append.
       }
       appendFileSync(logPath, `${line}\n`, { encoding: 'utf8', mode: 0o600 });
     } catch {

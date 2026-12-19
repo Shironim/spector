@@ -26,6 +26,10 @@ export function instrumentHandler<TArgs = Record<string, unknown>>(
 ): (args: TArgs) => Promise<McpToolResponse> {
   return async (args: TArgs): Promise<McpToolResponse> => {
     const start = Date.now();
+    const traceId =
+      args !== null && typeof args === 'object' && 'trace_id' in args && typeof (args as { trace_id?: unknown }).trace_id === 'string'
+        ? (args as { trace_id: string }).trace_id
+        : undefined;
     logger.debug('tool_invoked', { tool: toolName, args: sanitizeArgs(args) });
 
     return await runWithSpectorTelemetry(async () => {
@@ -48,14 +52,14 @@ export function instrumentHandler<TArgs = Record<string, unknown>>(
           }
           logger.error('tool_failed', undefined, { tool: toolName, durationMs, ...(errorCode ? { errorCode } : {}) });
           SpectorTelemetryStore.recordToolResponse(
-            { tool: toolName, durationMs, status: 'error', errorCode, errorMessage: errText },
+            { tool: toolName, traceId, durationMs, status: 'error', errorCode, errorMessage: errText },
             response
           );
           return response;
         }
         logger.info('tool_succeeded', { tool: toolName, durationMs });
         SpectorTelemetryStore.recordToolResponse(
-          { tool: toolName, durationMs, status: 'success' },
+          { tool: toolName, traceId, durationMs, status: 'success' },
           response
         );
         return response;
@@ -68,6 +72,7 @@ export function instrumentHandler<TArgs = Record<string, unknown>>(
         SpectorTelemetryStore.recordToolResponse(
           {
             tool: toolName,
+            traceId,
             durationMs,
             status: 'error',
             errorCode: err instanceof SpectorError ? err.code : err instanceof Error ? err.name : 'TOOL_ERROR',
