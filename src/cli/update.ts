@@ -38,6 +38,8 @@ const PACKAGE_NAME = '@dimassetoid/spector';
 const GITHUB_REPO = 'Shironim/spector';
 const BINARY_PREFIX = 'spector';
 
+const SEMVER_REGEX = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
 export function normalizeVersion(raw: string): string {
   return raw.trim().replace(/^v/, '');
 }
@@ -198,6 +200,11 @@ export async function handleSpectorUpdate(
   const channel = detectInstallChannel(execPath, entryPath);
 
   const requestedVersion = options.version ? normalizeVersion(options.version) : null;
+  if (requestedVersion !== null && !SEMVER_REGEX.test(requestedVersion)) {
+    throw new Error(
+      `Invalid version '${options.version}'. Expected a semantic version (e.g., 1.2.3 or v1.2.3).`
+    );
+  }
   const targetVersion =
     requestedVersion ??
     (channel === 'standalone'
@@ -251,6 +258,7 @@ export async function handleSpectorUpdate(
     }
 
     const tmpPath = `${execPath}.tmp-${process.pid}`;
+    let movedOldPath: string | null = null;
     try {
       fsOps.writeFileSync(tmpPath, bytes);
       if (platform !== 'win32') {
@@ -259,9 +267,17 @@ export async function handleSpectorUpdate(
         const oldPath = `${execPath}.old`;
         if (fsOps.existsSync(oldPath)) fsOps.unlinkSync(oldPath);
         fsOps.renameSync(execPath, oldPath);
+        movedOldPath = oldPath;
       }
       fsOps.renameSync(tmpPath, execPath);
     } catch (err) {
+      if (movedOldPath && !fsOps.existsSync(execPath) && fsOps.existsSync(movedOldPath)) {
+        try {
+          fsOps.renameSync(movedOldPath, execPath);
+        } catch {
+          // ignore rollback failure
+        }
+      }
       if (fsOps.existsSync(tmpPath)) {
         try {
           fsOps.unlinkSync(tmpPath);

@@ -144,8 +144,8 @@ async function main() {
       console.error(`[spector] ${err instanceof Error ? err.message : String(err)}`);
       process.exit(1);
     }
-    handleInitCommand({ harnesses });
-    process.exit(0);
+    const ok = handleInitCommand({ harnesses });
+    process.exit(ok ? 0 : 1);
   }
 
   if (command === 'stats') {

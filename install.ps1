@@ -50,6 +50,9 @@ Write-Info "Detected Windows x64 architecture (target: $Target)"
 
 # 2. Determine download URL
 if ($Version) {
+    if ($Version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$') {
+        Write-Err "Invalid Version format: '$Version'. Expected semantic version (e.g., 1.2.3 or v1.2.3)."
+    }
     $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
     Write-Info "Installing specified version: $Version"
 } else {
@@ -80,28 +83,41 @@ try {
     [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -Uri $DownloadUrl -OutFile $TempBin -UseBasicParsing
 
-    # 4. Optional Checksum Verification
+    # 4. Mandatory Checksum Verification (fail-closed)
     $TempChecksums = Join-Path $TempDir "checksums.txt"
     try {
-        Invoke-WebRequest -Uri $ChecksumUrl -OutFile $TempChecksums -UseBasicParsing -ErrorAction SilentlyContinue
+        Invoke-WebRequest -Uri $ChecksumUrl -OutFile $TempChecksums -UseBasicParsing -ErrorAction Stop
     } catch {
-        # Checksums file optional if unavailable
+        Write-Err "Failed to download checksums from: $ChecksumUrl"
     }
 
-    if (Test-Path $TempChecksums) {
-        Write-Info "Verifying SHA256 checksum..."
-        $ChecksumContent = Get-Content $TempChecksums
-        $Match = $ChecksumContent | Where-Object { $_ -match $Target }
-        if ($Match) {
-            $ExpectedHash = ($Match -split '\s+')[0].Trim().ToLower()
-            $ActualHash = (Get-FileHash -Path $TempBin -Algorithm SHA256).Hash.ToLower()
+    if (-not (Test-Path $TempChecksums) -or (Get-Item $TempChecksums).Length -eq 0) {
+        Write-Err "Downloaded checksums.txt is empty. Aborting installation."
+    }
 
-            if ($ExpectedHash -ne $ActualHash) {
-                Write-Err "Checksum verification failed! Expected: $ExpectedHash, Actual: $ActualHash"
+    Write-Info "Verifying SHA256 checksum..."
+    $ChecksumContent = Get-Content $TempChecksums
+    $ExpectedHash = $null
+    foreach ($Line in $ChecksumContent) {
+        $Trimmed = $Line.Trim()
+        if ($Trimmed -match '^([a-fA-F0-9]{64})\s+\*?(.+)$') {
+            $EntryFile = [System.IO.Path]::GetFileName($Matches[2].Trim())
+            if ($EntryFile -ceq $Target) {
+                $ExpectedHash = $Matches[1].ToLower()
+                break
             }
-            Write-Info "Checksum verified: $ActualHash"
         }
     }
+
+    if (-not $ExpectedHash) {
+        Write-Err "No valid SHA256 checksum entry found for '$Target' in checksums.txt. Aborting."
+    }
+
+    $ActualHash = (Get-FileHash -Path $TempBin -Algorithm SHA256).Hash.ToLower()
+    if ($ExpectedHash -ne $ActualHash) {
+        Write-Err "Checksum verification failed! Expected: $ExpectedHash, Actual: $ActualHash"
+    }
+    Write-Info "Checksum verified: $ActualHash"
 
     # 5. Move binary into place
     Move-Item -Path $TempBin -Destination $TargetFile -Force

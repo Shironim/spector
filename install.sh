@@ -71,6 +71,9 @@ info "Detected platform: ${OS}-${ARCH} (target: ${TARGET})"
 
 # 3. Determine download URL
 if [ -n "${VERSION}" ]; then
+  if ! printf '%s' "${VERSION}" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$'; then
+    error "Invalid VERSION format: '${VERSION}'. Expected semantic version (e.g., 1.2.3 or v1.2.3)."
+  fi
   TAG="${VERSION}"
   BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
   info "Installing specified version: ${TAG}"
@@ -117,32 +120,48 @@ else
   wget -q -O "${TMP_BIN}" "${DOWNLOAD_URL}" || error "Failed to download binary from: ${DOWNLOAD_URL}"
 fi
 
-# 6. Optional Checksum Verification
-if command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1; then
-  TMP_CHECKSUMS="${TMP_DIR}/checksums.txt"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "${CHECKSUM_URL}" -o "${TMP_CHECKSUMS}" 2>/dev/null || true
-  else
-    wget -q -O "${TMP_CHECKSUMS}" "${CHECKSUM_URL}" 2>/dev/null || true
-  fi
-
-  if [ -s "${TMP_CHECKSUMS}" ]; then
-    info "Verifying SHA256 checksum..."
-    EXPECTED_SHA=$(grep "${TARGET}" "${TMP_CHECKSUMS}" | awk '{print $1}')
-    if [ -n "${EXPECTED_SHA}" ]; then
-      if command -v sha256sum >/dev/null 2>&1; then
-        ACTUAL_SHA=$(sha256sum "${TMP_BIN}" | awk '{print $1}')
-      else
-        ACTUAL_SHA=$(shasum -a 256 "${TMP_BIN}" | awk '{print $1}')
-      fi
-
-      if [ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]; then
-        error "Checksum verification failed! Expected: ${EXPECTED_SHA}, Actual: ${ACTUAL_SHA}"
-      fi
-      info "Checksum verified: ${ACTUAL_SHA}"
-    fi
-  fi
+# 6. Mandatory Checksum Verification (fail-closed)
+if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+  error "Neither 'sha256sum' nor 'shasum' was found. Cannot verify binary integrity; aborting."
 fi
+
+TMP_CHECKSUMS="${TMP_DIR}/checksums.txt"
+if command -v curl >/dev/null 2>&1; then
+  curl -fsSL "${CHECKSUM_URL}" -o "${TMP_CHECKSUMS}" || error "Failed to download checksums from: ${CHECKSUM_URL}"
+else
+  wget -q -O "${TMP_CHECKSUMS}" "${CHECKSUM_URL}" || error "Failed to download checksums from: ${CHECKSUM_URL}"
+fi
+
+if [ ! -s "${TMP_CHECKSUMS}" ]; then
+  error "Downloaded checksums.txt is empty. Aborting installation."
+fi
+
+info "Verifying SHA256 checksum..."
+EXPECTED_SHA=$(awk -v target="${TARGET}" '
+  NF >= 2 {
+    file = $2
+    sub(/^\*/, "", file)
+    if (file == target || file ~ ("/" target "$")) {
+      print tolower($1)
+      exit
+    }
+  }
+' "${TMP_CHECKSUMS}")
+
+if [ -z "${EXPECTED_SHA}" ] || ! printf '%s' "${EXPECTED_SHA}" | grep -Eq '^[a-f0-9]{64}$'; then
+  error "No valid SHA256 checksum entry found for '${TARGET}' in checksums.txt. Aborting."
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  ACTUAL_SHA=$(sha256sum "${TMP_BIN}" | awk '{print tolower($1)}')
+else
+  ACTUAL_SHA=$(shasum -a 256 "${TMP_BIN}" | awk '{print tolower($1)}')
+fi
+
+if [ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]; then
+  error "Checksum verification failed! Expected: ${EXPECTED_SHA}, Actual: ${ACTUAL_SHA}"
+fi
+info "Checksum verified: ${ACTUAL_SHA}"
 
 chmod +x "${TMP_BIN}"
 

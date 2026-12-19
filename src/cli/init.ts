@@ -29,7 +29,7 @@ description: Use when inspecting a live local Chrome UI via Spector MCP — retr
 | Tool | Role |
 | :--- | :--- |
 | \`spector_attach\` | Connects to local Chrome over CDP (existing port, isolated \`"auto"\`, or \`"shared"\` daemon). |
-| \`spector_tabs\` | Lists, selects, reloads, or navigates local dev / same-origin tabs. |
+| \`spector_tabs\` | Lists, selects, reloads, or navigates http/https tabs (metadata hosts blocked; restricted to \`SPECTOR_ALLOWED_ORIGINS\` when configured). |
 | \`spector_picker\` | Retrieves \`Alt+P\` Design Blueprints, opens the overlay, snapshots a selector, verifies Before/After diffs, or clears pins. |
 | \`spector_diagnose\` | Runs layout/clipping, WCAG 2.2 contrast & touch-target, CDP CSS cascade, DOM→\`sourceFile\`, design-token, and runtime error forensics. |
 | \`spector_capture_screenshot\` | Captures element, viewport, full-page, multi-breakpoint, and multi-theme PNGs with automatic viewport/media restoration. |
@@ -85,13 +85,14 @@ export function parseSpectorHarnesses(raw?: string): SpectorHarness[] {
   return [...resolved];
 }
 
-export function handleInitCommand(options: { harnesses?: SpectorHarness[]; cwd?: string } = {}): void {
+export function handleInitCommand(options: { harnesses?: SpectorHarness[]; cwd?: string } = {}): boolean {
   const cwd = options.cwd ?? process.cwd();
   const harnesses: SpectorHarness[] = options.harnesses && options.harnesses.length > 0 ? options.harnesses : ['antigravity'];
   console.log(`\nInitializing Spector ${SPECTOR_VERSION} in current workspace...`);
   console.log(`Target directory: ${cwd}\n`);
 
   const createdPaths: string[] = [];
+  let failedCount = 0;
   for (const harness of harnesses) {
     if (harness === 'opencode') {
       const legacySkillFile = path.join(cwd, 'opencode', 'skills', 'spector-inspect', 'SKILL.md');
@@ -110,6 +111,7 @@ export function handleInitCommand(options: { harnesses?: SpectorHarness[]; cwd?:
       fs.writeFileSync(skillFile, SPECTOR_SKILL_CONTENT, 'utf8');
       createdPaths.push(path.relative(cwd, skillFile));
     } catch (err: unknown) {
+      failedCount++;
       console.error(`Failed to write ${skillFile}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
@@ -135,6 +137,8 @@ Next Step: Add Spector to your MCP Client Configuration:
     console.log('    • IDE: ~/.gemini/antigravity/mcp_config.json');
     console.log('    • CLI: ~/.gemini/antigravity-cli/mcp_config.json\n');
   }
+
+  return failedCount === 0;
 }
 
 export function handleHelpCommand(): void {
