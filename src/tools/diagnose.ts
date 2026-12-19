@@ -156,12 +156,15 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
           let totalMatched = 0;
           const MAX_ITEMS = 60;
           for (const el of Array.from(candidates)) {
+            if (elements.length >= MAX_ITEMS) {
+              totalMatched++;
+              continue;
+            }
             const rect = el.getBoundingClientRect();
             if (rect.width <= 0 || rect.height <= 0) continue;
             const cs = window.getComputedStyle(el);
             if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue;
             totalMatched++;
-            if (elements.length >= MAX_ITEMS) continue;
             const tag = el.tagName.toLowerCase();
             const id = el.id ? `#${el.id}` : '';
             const name = el.getAttribute('name');
@@ -171,11 +174,12 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
             const ariaLabel = el.getAttribute('aria-label');
             const placeholder = el.getAttribute('placeholder');
             const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+            const escapeAttr = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
             const selector = id
-              || (name ? `${tag}[name="${name}"]` : '')
-              || (ariaLabel ? `${tag}[aria-label="${ariaLabel}"]` : '')
-              || (href && href.length < 80 ? `a[href="${href}"]` : '')
-              || (type ? `${tag}[type="${type}"]` : tag);
+              || (name ? `${tag}[name="${escapeAttr(name)}"]` : '')
+              || (ariaLabel ? `${tag}[aria-label="${escapeAttr(ariaLabel)}"]` : '')
+              || (href && href.length < 80 ? `a[href="${escapeAttr(href)}"]` : '')
+              || (type ? `${tag}[type="${escapeAttr(type)}"]` : tag);
             elements.push({
               tag,
               selector,

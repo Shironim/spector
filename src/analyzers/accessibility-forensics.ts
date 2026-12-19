@@ -213,7 +213,7 @@ export async function runAccessibilityForensics(
         if (placeholder && placeholder.trim()) return true;
         if (el.id && typeof document.querySelector === 'function') {
           try {
-            const labelEl = document.querySelector('label[for="' + el.id.replace(/"/g, '\\\\"') + '"]');
+            const labelEl = document.querySelector('label[for="' + el.id.replace(/\\\\/g, '\\\\\\\\').replace(/"/g, '\\\\"') + '"]');
             if (labelEl && getNodeAccessibleText(labelEl)) return true;
           } catch {}
         }

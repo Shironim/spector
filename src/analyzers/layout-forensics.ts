@@ -87,16 +87,28 @@ export async function runLayoutForensics(
 
     const skippedRows = buildSkippedRows(elements, maxElements);
 
+    const scrollableAncestorCache = new WeakMap();
     const hasScrollableAncestor = (el) => {
+      const chain = [];
       let p = el.parentElement;
+      let result = false;
       while (p && p !== document.body && p !== document.documentElement) {
+        if (scrollableAncestorCache.has(p)) {
+          result = scrollableAncestorCache.get(p);
+          break;
+        }
+        chain.push(p);
         const pcs = getStyle(p);
         if (pcs.overflowX === 'auto' || pcs.overflowX === 'scroll' || pcs.overflowX === 'hidden' || pcs.overflowX === 'clip') {
-          return true;
+          result = true;
+          break;
         }
         p = p.parentElement;
       }
-      return false;
+      for (const node of chain) {
+        scrollableAncestorCache.set(node, result);
+      }
+      return result;
     };
 
     const overflowCandidates = [];
@@ -397,9 +409,16 @@ export async function runLayoutForensics(
       }
     }
 
-    const leafOverflow = overflowCandidates.filter(
-      (cand) => !overflowCandidates.some((other) => other !== cand && cand.el.contains(other.el))
-    );
+    const overflowAncestors = new Set();
+    for (const cand of overflowCandidates) {
+      let p = cand.el.parentElement;
+      while (p && p !== document.body && p !== document.documentElement) {
+        if (overflowAncestors.has(p)) break;
+        overflowAncestors.add(p);
+        p = p.parentElement;
+      }
+    }
+    const leafOverflow = overflowCandidates.filter((cand) => !overflowAncestors.has(cand.el));
     for (const item of leafOverflow.slice(0, maxIssues)) {
       culprits.push({
         selector: getCssSelector(item.el),

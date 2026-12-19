@@ -35,9 +35,20 @@ export function instrumentHandler<TArgs = Record<string, unknown>>(
         if (response.isError) {
           const textItem = response.content?.find((c): c is { type: 'text'; text: string } => c.type === 'text');
           const errText = textItem?.text;
-          logger.error('tool_failed', undefined, { tool: toolName, durationMs });
+          let errorCode: string | undefined;
+          if (errText) {
+            try {
+              const parsed = JSON.parse(errText) as { error?: { code?: unknown } };
+              if (typeof parsed?.error?.code === 'string') {
+                errorCode = parsed.error.code;
+              }
+            } catch {
+              // Not a JSON error envelope.
+            }
+          }
+          logger.error('tool_failed', undefined, { tool: toolName, durationMs, ...(errorCode ? { errorCode } : {}) });
           SpectorTelemetryStore.recordToolResponse(
-            { tool: toolName, durationMs, status: 'error', errorMessage: errText },
+            { tool: toolName, durationMs, status: 'error', errorCode, errorMessage: errText },
             response
           );
           return response;
