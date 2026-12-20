@@ -95,7 +95,7 @@ export class RenderCapture {
 
   public async captureScreenshotBuffer(
     page: Page,
-    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number; format?: 'png' | 'jpeg' | 'webp'; quality?: number; waitUntil?: ScreenshotWaitUntil } = {}
+    options: { selector?: string; fullPage?: boolean; clip?: { x: number; y: number; width: number; height: number }; timeoutMs?: number; selectorWaitTimeoutMs?: number; format?: 'png' | 'jpeg' | 'webp'; quality?: number; waitUntil?: ScreenshotWaitUntil } = {}
   ): Promise<Buffer> {
     return this.operations.run(page, () => this.captureProductScreenshot(page, options), { timeoutMs: options.timeoutMs });
   }
@@ -107,6 +107,7 @@ export class RenderCapture {
       fullPage?: boolean;
       clip?: { x: number; y: number; width: number; height: number };
       timeoutMs?: number;
+      selectorWaitTimeoutMs?: number;
       format?: 'png' | 'jpeg' | 'webp';
       quality?: number;
       waitUntil?: ScreenshotWaitUntil;
@@ -133,12 +134,15 @@ export class RenderCapture {
     if (!clip && options.selector) {
       const effectiveSelector = escapeTailwindSelector(options.selector);
       const locator = page.locator(effectiveSelector).first();
+      const waitTimeout = options.selectorWaitTimeoutMs !== undefined
+        ? Math.min(timeout, options.selectorWaitTimeoutMs)
+        : timeout;
       try {
-        await locator.waitFor({ state: 'visible', timeout });
+        await locator.waitFor({ state: 'visible', timeout: waitTimeout });
       } catch (err) {
         throw new SpectorError(
           'ELEMENT_NOT_READY',
-          `Element with selector "${options.selector}" was not visible on the page after ${timeout / 1000}s timeout.`,
+          `Element with selector "${options.selector}" was not visible on the page after ${waitTimeout / 1000}s timeout.`,
           undefined,
           { cause: err }
         );

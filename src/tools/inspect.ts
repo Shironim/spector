@@ -178,7 +178,7 @@ export function registerInspectTools(
                 let buffer: Buffer | undefined;
                 let errorCode: string | undefined;
                 try {
-                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, format: imageFormat, quality, waitUntil });
+                  buffer = await manager.captureScreenshotBuffer(page, { selector, fullPage, timeoutMs, selectorWaitTimeoutMs: Math.min(timeoutMs ?? 2000, 2000), format: imageFormat, quality, waitUntil });
                 } catch (error) {
                   manager.assertTarget(page, operationUrl);
                   if (!(error instanceof SpectorError) || error.code !== 'ELEMENT_NOT_READY') throw error;
