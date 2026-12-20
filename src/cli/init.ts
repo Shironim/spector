@@ -9,7 +9,7 @@ description: Use when inspecting a live local Chrome UI via Spector MCP — retr
 
 # Skill: Spector Browser Inspector (\`spector-inspect\`)
 
-> Use this skill when working with the developer's live Google Chrome session via **Spector** — a **6-tool Visual Annotation & CSS/UI Forensics MCP Server** over Chrome DevTools Protocol (CDP). Works across Vue, Nuxt, React, Next.js, Svelte, and plain HTML.
+> Use this skill when working with the developer's live Google Chrome session via **Spector** — a **6-tool Visual Annotation & CSS/UI Forensics MCP Server** over Chrome DevTools Protocol (CDP). Works across Vue, Nuxt, React, Next.js, Angular, Svelte, Astro, and plain HTML.
 
 ---
 
@@ -31,7 +31,7 @@ description: Use when inspecting a live local Chrome UI via Spector MCP — retr
 | \`spector_attach\` | Connects to local Chrome over CDP (existing port, isolated \`"auto"\`, or \`"shared"\` daemon). |
 | \`spector_tabs\` | Lists, selects, reloads, or navigates http/https tabs (metadata hosts blocked; restricted to \`SPECTOR_ALLOWED_ORIGINS\` when configured). |
 | \`spector_picker\` | Retrieves \`Alt+P\` Design Blueprints, opens the overlay, snapshots a selector, verifies Before/After diffs, or clears pins. |
-| \`spector_diagnose\` | Runs layout/clipping, WCAG 2.2 contrast & touch-target, CDP CSS cascade, DOM→\`sourceFile\`, design-token, and runtime error forensics. |
+| \`spector_diagnose\` | Runs layout/clipping, WCAG 2.2 contrast & touch-target, CDP CSS cascade, DOM→\`sourceFile\`, design-token, and runtime error forensics (\`detail: "compact"\`, \`detail: "full"\`, \`detail: "delta"\`, \`detail: "interactive"\`). |
 | \`spector_capture_screenshot\` | Captures element, viewport, full-page, multi-breakpoint, and multi-theme PNGs with automatic viewport/media restoration. |
 | \`spector_interact\` | Triggers lightweight UI states (\`click\`, \`hover\`, \`scrollTo\`) during visual audits. |
 
@@ -114,31 +114,88 @@ export function handleInitCommand(options: { harnesses?: SpectorHarness[]; cwd?:
       failedCount++;
       console.error(`Failed to write ${skillFile}: ${err instanceof Error ? err.message : String(err)}`);
     }
+
+    try {
+      const mcpFile = writeSpectorMcpConfig(cwd, harness);
+      if (mcpFile) createdPaths.push(mcpFile);
+    } catch (err: unknown) {
+      failedCount++;
+      console.error(`Failed to configure MCP for ${harness}: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   for (const p of createdPaths) {
     console.log(`  Created: ${p}`);
   }
 
-  console.log(`
-Next Step: Add Spector to your MCP Client Configuration:
-
-  "mcpServers": {
-    "spector": {
-      "command": "npx",
-      "args": ["-y", "@dimassetoid/spector", "serve"]
-    }
-  }
-`);
-
   if (harnesses.includes('antigravity')) {
-    console.log('Antigravity Global MCP Notice:');
+    console.log('\nAntigravity Global MCP Notice:');
     console.log('  Skills in .agents/skills/ work per project, while MCP servers must be registered globally in:');
     console.log('    • IDE: ~/.gemini/antigravity/mcp_config.json');
     console.log('    • CLI: ~/.gemini/antigravity-cli/mcp_config.json\n');
   }
 
   return failedCount === 0;
+}
+
+function writeSpectorMcpConfig(cwd: string, harness: SpectorHarness): string | null {
+  if (harness === 'antigravity') return null;
+
+  if (harness === 'codex') {
+    const tomlPath = path.join(cwd, '.codex', 'config.toml');
+    fs.mkdirSync(path.dirname(tomlPath), { recursive: true });
+    const existing = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
+    const activeHeader = /^[ \t]*\[[ \t]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*\.[ \t]*(?:spector|"spector"|'spector')[ \t]*\][ \t]*(?:#.*)?$/m;
+    const replacementLines = ['[mcp_servers.spector]', 'command = "spector"', 'args = ["serve"]'];
+    if (activeHeader.test(existing)) {
+      const lines = existing.split('\n');
+      const startIdx = lines.findIndex((l) => activeHeader.test(l));
+      let endIdx = lines.length;
+      for (let i = startIdx + 1; i < lines.length; i++) {
+        if (/^\[[^\]]+\]\s*(?:#.*)?$/.test((lines[i] ?? '').trim())) {
+          endIdx = i;
+          break;
+        }
+      }
+      lines.splice(startIdx, endIdx - startIdx, ...replacementLines);
+      const next = `${lines.join('\n').trimEnd()}\n`;
+      if (next !== existing) fs.writeFileSync(tomlPath, next, 'utf8');
+      return '.codex/config.toml';
+    }
+    const block = `\n${replacementLines.join('\n')}\n`;
+    fs.writeFileSync(tomlPath, (existing.trim() ? `${existing.trim()}\n` : '') + block, 'utf8');
+    return '.codex/config.toml';
+  }
+
+  const targetRel = harness === 'opencode' ? 'opencode.json' : '.mcp.json';
+  const targetPath = path.join(cwd, targetRel);
+  let data: Record<string, unknown> = {};
+  if (fs.existsSync(targetPath)) {
+    const parsed: unknown = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Expected JSON object in ${targetRel}`);
+    }
+    data = parsed as Record<string, unknown>;
+  }
+
+  if (harness === 'opencode') {
+    const base = Object.keys(data).length > 0 ? data : { $schema: 'https://opencode.ai/config.json' };
+    const mcp = base.mcp && typeof base.mcp === 'object' && !Array.isArray(base.mcp)
+      ? (base.mcp as Record<string, unknown>)
+      : {};
+    mcp.spector = { type: 'local', command: ['spector', 'serve'], enabled: true };
+    base.mcp = mcp;
+    fs.writeFileSync(targetPath, `${JSON.stringify(base, null, 2)}\n`, 'utf8');
+    return targetRel;
+  }
+
+  const servers = data.mcpServers && typeof data.mcpServers === 'object' && !Array.isArray(data.mcpServers)
+    ? (data.mcpServers as Record<string, unknown>)
+    : {};
+  servers.spector = { command: 'spector', args: ['serve'] };
+  data.mcpServers = servers;
+  fs.writeFileSync(targetPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  return targetRel;
 }
 
 export function handleHelpCommand(): void {
