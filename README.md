@@ -119,7 +119,7 @@ Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). La
 | `spector_capture_screenshot` | Captures element, page, single `viewport`, `mobile`/`tablet`/`desktop` `breakpoints`, and batch `colorSchemes` screenshots (`png`/`jpeg`/`webp`) with optional overlay hiding and automatic viewport & media restoration. |
 | `spector_interact` | Triggers lightweight UI states (`click` and `press` including same-tab navigation, `hover`, `fill`, `scrollTo`) with Playwright selector support and DOM candidate diagnostics on failure. |
 
-Full parameter contracts, engine invariants, and resource budgets live in **[docs/feature/README.md](docs/feature/README.md)**.
+Full parameter contracts, engine invariants, and resource budgets live in **[docs/site/index.md](docs/site/index.md)** and **[docs/site/reference/safety-and-limits.md](docs/site/reference/safety-and-limits.md)**.
 
 ### Architecture & Analyzer Note
 

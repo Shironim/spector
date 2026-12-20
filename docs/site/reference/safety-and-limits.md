@@ -59,3 +59,8 @@ Every structured error includes `code`, `message`, `reason`, and a recovery `rec
 | `OPERATION_TIMEOUT` | Browser operation, picker wait, or selector wait exceeded its deadline. |
 | `INVALID_TOOL_INPUT` | Missing or malformed tool parameters or invalid picker payload. |
 | `TOOL_OPERATION_FAILED` | Unexpected runtime failure while executing a tool operation. |
+
+## Internal Architecture & Standalone Analyzers
+
+- Shared contracts and constants live under `src/utils/types.ts` and `src/utils/constants.ts`, enforced by ESLint `import-x/no-restricted-paths` (`strictTypeChecked`) and `knip`.
+- `src/analyzers/error-correlation.ts` provides pure deterministic `correlateConsoleAndNetworkErrors` and `summarizeResponsiveOverflowSweep` helpers (unit-tested; not yet wired into live `spector_diagnose` output).
