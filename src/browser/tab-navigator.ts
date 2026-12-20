@@ -311,6 +311,7 @@ export class TabNavigator {
           newPage,
           async () => {
             await newPage.goto(resolvedUrl, { waitUntil, timeout });
+            await this.deps.resolvePageInfo(newPage).catch(() => {});
             const landedUrl = this.deps.pageUrl(newPage);
             if (landedUrl && landedUrl !== 'about:blank') {
               validateNavigationUrl(landedUrl, currentUrl);
@@ -342,6 +343,7 @@ export class TabNavigator {
       currentPage,
       async () => {
         await currentPage.goto(resolvedUrl, { waitUntil, timeout });
+        await this.deps.resolvePageInfo(currentPage).catch(() => {});
         const landedUrl = this.deps.pageUrl(currentPage);
         if (landedUrl && landedUrl !== 'about:blank') {
           validateNavigationUrl(landedUrl, currentUrl);
