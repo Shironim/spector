@@ -23,6 +23,13 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
     expect(() => validateNavigationUrl('http://169.254.169.254/latest/meta-data/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
     expect(() => validateNavigationUrl('http://metadata.google.internal/computeMetadata/v1/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
     expect(() => validateNavigationUrl('http://[fd00:ec2::254]/latest/meta-data/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://metadata.google.internal./', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://metadata.goog./', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://metadata.azure.com/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://0.0.0.0/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://[::ffff:0.0.0.0]/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://169.254.1.1/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
+    expect(() => validateNavigationUrl('http://[fe80::1]/', 'http://localhost:3001/admin')).toThrow(/blocked/i);
 
     // Dangerous protocols
     expect(() => validateNavigationUrl('javascript:alert(1)', 'http://localhost:3001/admin')).toThrow(/not allowed/i);
@@ -70,7 +77,7 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
     try {
       const navRes = await client.callTool({
         name: 'spector_tabs',
-        arguments: { action: 'navigate', url: '/admin/product', waitUntil: 'networkidle' }
+        arguments: { action: 'navigate', url: '/admin/product', wait_until: 'networkidle' }
       });
       expect(navRes.isError).not.toBe(true);
       const navBody = JSON.parse((navRes.content as Array<{ text: string }>)[0].text);
@@ -152,34 +159,34 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
     try {
       const clickRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'click', selector: '.w-[200px]', waitAfterMs: 0 }
+        arguments: { action: 'click', selector: '.w-[200px]', wait_after_ms: 0 }
       });
       expect(clickRes.isError).not.toBe(true);
       expect(JSON.parse((clickRes.content as Array<{ text: string }>)[0].text).status).toBe('ok');
 
       const hoverRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'hover', selector: '#menu-trigger', waitAfterMs: 0 }
+        arguments: { action: 'hover', selector: '#menu-trigger', wait_after_ms: 0 }
       });
       expect(hoverRes.isError).not.toBe(true);
 
       const scrollRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'scrollTo', y: 420, waitAfterMs: 0 }
+        arguments: { action: 'scrollTo', y: 420, wait_after_ms: 0 }
       });
       expect(scrollRes.isError).not.toBe(true);
       expect(JSON.parse((scrollRes.content as Array<{ text: string }>)[0].text).scrollY).toBe(420);
 
       const missingTargetRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'scrollTo', selector: '#missing', waitAfterMs: 0 }
+        arguments: { action: 'scrollTo', selector: '#missing', wait_after_ms: 0 }
       });
       expect(missingTargetRes.isError).toBe(true);
       expect((missingTargetRes.content as Array<{ text: string }>)[0].text).toContain('ELEMENT_NOT_READY');
 
       const wrongUrlRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'click', selector: '#btn', expectedUrl: 'http://localhost:3001/other', waitAfterMs: 0 }
+        arguments: { action: 'click', selector: '#btn', expected_url: 'http://localhost:3001/other', wait_after_ms: 0 }
       });
       expect(wrongUrlRes.isError).toBe(true);
       expect((wrongUrlRes.content as Array<{ text: string }>)[0].text).toContain('TARGET_CHANGED');
@@ -268,7 +275,7 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
     try {
       const navClickRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'click', selector: 'a[href="/services"]', waitAfterMs: 0 }
+        arguments: { action: 'click', selector: 'a[href="/services"]', wait_after_ms: 0 }
       });
       expect(navClickRes.isError).not.toBe(true);
       const navBody = JSON.parse((navClickRes.content as Array<{ text: string }>)[0].text);
@@ -281,7 +288,7 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
       clickShouldTimeout = true;
       const hiddenRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'click', selector: 'a[href$="/penjualan"]', waitAfterMs: 0 }
+        arguments: { action: 'click', selector: 'a[href$="/penjualan"]', wait_after_ms: 0 }
       });
       expect(hiddenRes.isError).toBe(true);
       const hiddenBody = JSON.parse((hiddenRes.content as Array<{ text: string }>)[0].text);
@@ -349,7 +356,7 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
     try {
       const fillRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'fill', selector: 'input[type="email"]', value: 'dimas@kmcomp.com', waitAfterMs: 0 }
+        arguments: { action: 'fill', selector: 'input[type="email"]', value: 'dimas@kmcomp.com', wait_after_ms: 0 }
       });
       expect(fillRes.isError).not.toBe(true);
       expect(JSON.parse((fillRes.content as Array<{ text: string }>)[0].text).action).toBe('fill');
@@ -362,14 +369,14 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
 
       const pressSelRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'press', selector: 'input[type="password"]', key: 'Enter', waitAfterMs: 0 }
+        arguments: { action: 'press', selector: 'input[type="password"]', key: 'Enter', wait_after_ms: 0 }
       });
       expect(pressSelRes.isError).not.toBe(true);
       expect(JSON.parse((pressSelRes.content as Array<{ text: string }>)[0].text).key).toBe('Enter');
 
       const pressGlobalRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'press', key: 'Escape', waitAfterMs: 0 }
+        arguments: { action: 'press', key: 'Escape', wait_after_ms: 0 }
       });
       expect(pressGlobalRes.isError).not.toBe(true);
 
@@ -381,13 +388,13 @@ describe('Wave 3 Read-Safe Navigation & Minimal Interaction', () => {
 
       const scrollMovedRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'scrollTo', y: 400, waitAfterMs: 0 }
+        arguments: { action: 'scrollTo', y: 400, wait_after_ms: 0 }
       });
       expect(JSON.parse((scrollMovedRes.content as Array<{ text: string }>)[0].text).scrolled).toBe(true);
 
       const scrollNoOpRes = await client.callTool({
         name: 'spector_interact',
-        arguments: { action: 'scrollTo', y: 0, waitAfterMs: 0 }
+        arguments: { action: 'scrollTo', y: 0, wait_after_ms: 0 }
       });
       expect(JSON.parse((scrollNoOpRes.content as Array<{ text: string }>)[0].text).scrolled).toBe(false);
 

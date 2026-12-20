@@ -232,7 +232,7 @@ describe('Wave 4 Audit Improvements (Spector Review)', () => {
 
   test('Item 1: compactDiagnoseReport groups repetitive issues by normalized selector pattern', () => {
     const rawReport: DiagnoseReport = {
-      detail: 'full',
+      verbosity: 'full',
       url: 'http://localhost:3001/admin/product/discount',
       viewport: { width: 1440, height: 900 },
       runtimeHealth: { scope: 'active-tab', consoleErrors: [], failedNetwork: [] },
@@ -352,7 +352,7 @@ describe('Wave 4 Audit Improvements (Spector Review)', () => {
 
     // Run 1: baseline recorded, mobile breakpoint returns touchTargetIssues selectors
     currentDocId = 'document-2';
-    const res1 = await handler({ breakpoints: ['mobile'], runtimeScope: 'current-document' });
+    const res1 = await handler({ breakpoints: ['mobile'], runtime_scope: 'current-document' });
     const parsed1 = JSON.parse(res1.content[0].text);
     expect(parsed1.runtimeHealth.scope).toBe('current-document');
     expect(parsed1.runtimeHealth.consoleErrors).toHaveLength(1);
@@ -364,7 +364,7 @@ describe('Wave 4 Audit Improvements (Spector Review)', () => {
 
     // Run 2: contrastIssues drops from 2 -> 0, delta block reports exact diff
     contrastCount = 0;
-    const res2 = await handler({ runtimeScope: 'current-document' });
+    const res2 = await handler({ runtime_scope: 'current-document' });
     const parsed2 = JSON.parse(res2.content[0].text);
     expect(parsed2.delta).toBeDefined();
     expect(parsed2.delta.changed).toBe(true);
@@ -409,7 +409,7 @@ describe('Wave 4 Audit Improvements (Spector Review)', () => {
     let handler!: Function;
     registerInspectTools({ registerTool: (_name: string, _cfg: unknown, fn: Function) => { handler = fn; } } as any, manager);
 
-    const res = await handler({ hideDevtoolsOverlays: true, hideSelectors: ['.custom-toast'] });
+    const res = await handler({ hide_devtools_overlays: true, hide_selectors: ['.custom-toast'] });
     expect(res.isError).not.toBe(true);
     expect(hiddenArg).toBeDefined();
     expect(hiddenArg).toContain('#nuxt-devtools-container');
@@ -592,7 +592,7 @@ describe('Wave 4 Audit Improvements (Spector Review)', () => {
 
     let diagnoseHandler!: Function;
     registerDiagnoseTool({ registerTool: (_name: string, _cfg: unknown, fn: Function) => { diagnoseHandler = fn; } } as any, manager);
-    const diagRes = await diagnoseHandler({ colorSchemes: ['light', 'dark'] });
+    const diagRes = await diagnoseHandler({ color_schemes: ['light', 'dark'] });
     const parsedDiag = JSON.parse(diagRes.content[0].text);
     expect(parsedDiag.colorScheme).toBe('light');
     expect(parsedDiag.accessibility.contrastIssues).toBeUndefined();

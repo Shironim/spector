@@ -6,6 +6,7 @@ import { instrumentHandler, sanitizeArgs } from '../../src/utils/tool-instrument
 import { logger } from '../../src/utils/logger.js';
 
 test('CDP element capture timeout detaches the owning session', async () => {
+  let sessionCreated = 0;
   let detached = 0;
   const locator = { waitFor: async () => {}, scrollIntoViewIfNeeded: async () => {}, boundingBox: async () => ({ x: 0, y: 0, width: 10, height: 10 }) };
   const page = {
@@ -15,11 +16,12 @@ test('CDP element capture timeout detaches the owning session', async () => {
     off: () => {},
     locator: () => ({ first: () => locator }),
     evaluate: async (fn: Function) => fn.toString().includes('devicePixelRatio') ? 1 : ({ x: 0, y: 0 }),
-    context: () => ({ newCDPSession: async () => ({ send: () => new Promise(() => {}), detach: async () => { detached++; } }) })
+    context: () => ({ newCDPSession: async () => { sessionCreated++; return { send: () => new Promise(() => {}), detach: async () => { detached++; } }; } })
   };
   const manager = new CdpSessionManager();
   seedSessionManager(manager, { page: page as any });
-  await expect(manager.captureScreenshotBuffer(page as any, { selector: '#target', timeoutMs: 20 })).rejects.toMatchObject({ code: 'OPERATION_TIMEOUT' });
+  await expect(manager.captureScreenshotBuffer(page as any, { selector: '#target', timeoutMs: 120 })).rejects.toMatchObject({ code: 'OPERATION_TIMEOUT' });
+  expect(sessionCreated).toBe(1);
   expect(detached).toBe(1);
 });
 

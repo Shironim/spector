@@ -67,7 +67,7 @@ describe('security and timeout audit regressions', () => {
     const handler = handlers.get('spector_capture_screenshot');
     expect(handler).toBeDefined();
 
-    await handler!({ timeoutMs: 90000 });
+    await handler!({ timeout_ms: 90000 });
     expect(observed).toEqual([{ allowNavigation: false, timeoutMs: 90000 }]);
   });
 
@@ -164,7 +164,7 @@ describe('security and timeout audit regressions', () => {
     const handler = handlers.get('spector_diagnose');
     expect(handler).toBeDefined();
 
-    await handler!({ detail: 'interactive', rootSelector: '.md:w-1/2' });
+    await handler!({ verbosity: 'interactive', root_selector: '.md:w-1/2' });
     expect(receivedSelector).toBe('.md\\:w-1\\/2');
   });
 

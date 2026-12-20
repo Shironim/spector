@@ -282,7 +282,7 @@ describe('Wave 2 Forensics & Capture Upgrades', () => {
     let handler!: Function;
     registerInspectTools({ registerTool: (_name: string, _cfg: unknown, fn: Function) => { handler = fn; } } as any, manager);
 
-    const res = await handler({ breakpoints: ['mobile', 'desktop'], colorSchemes: ['light', 'dark'] });
+    const res = await handler({ breakpoints: ['mobile', 'desktop'], color_schemes: ['light', 'dark'] });
     expect(res.isError).not.toBe(true);
     expect(seenSchemes).toEqual(['light', 'dark']);
     const images = res.content.filter((c: any) => c.type === 'image');

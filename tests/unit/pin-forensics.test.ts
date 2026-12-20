@@ -151,7 +151,7 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
     try {
       const res = await client.callTool({
         name: 'spector_picker',
-        arguments: { action: 'verify', pinId: 'pin-42', includeScreenshot: false }
+        arguments: { action: 'verify', pin_id: 'pin-42', include_screenshot: false }
       });
       expect(res.isError).not.toBe(true);
       const report = JSON.parse((res.content as Array<{ text: string }>)[0].text);
@@ -163,7 +163,7 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
       elementExists = false;
       const missingRes = await client.callTool({
         name: 'spector_picker',
-        arguments: { action: 'verify', includeScreenshot: false }
+        arguments: { action: 'verify', include_screenshot: false }
       });
       const missingReport = JSON.parse((missingRes.content as Array<{ text: string }>)[0].text);
       expect(missingReport.status).toBe('element_not_found');
@@ -341,7 +341,7 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
       // Default get auto-clears active queue and archives baseline.
       const getRes = await client.callTool({
         name: 'spector_picker',
-        arguments: { action: 'get', includeScreenshot: false }
+        arguments: { action: 'get', include_screenshot: false }
       });
       expect(getRes.isError).not.toBe(true);
       const getPayload = JSON.parse((getRes.content as Array<{ text: string }>)[0].text);
@@ -352,7 +352,7 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
       // verifyAll audits both tabs from verificationBaseline even after active queue is empty.
       const verifyAllRes = await client.callTool({
         name: 'spector_picker',
-        arguments: { action: 'verify', verifyAll: true, includeScreenshot: false }
+        arguments: { action: 'verify', verify_all: true, include_screenshot: false }
       });
       expect(verifyAllRes.isError).not.toBe(true);
       const batch = JSON.parse((verifyAllRes.content as Array<{ text: string }>)[0].text);
@@ -369,7 +369,7 @@ describe('Phase 2: Auto-Forensics on Pin & Before/After Pin Verification', () =>
       tabBClosed = true;
       const partialRes = await client.callTool({
         name: 'spector_picker',
-        arguments: { action: 'verify', verifyAll: true, includeScreenshot: false }
+        arguments: { action: 'verify', verify_all: true, include_screenshot: false }
       });
       const partialBatch = JSON.parse((partialRes.content as Array<{ text: string }>)[0].text);
       expect(partialBatch.results[0].status).toBe('verified');
