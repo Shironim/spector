@@ -50,13 +50,13 @@ test('spector_interact triggers click/scrollTo and URL mismatch prevents mutatio
   let handler!: Function;
   registerInteractTool({ registerTool: (_name: string, _cfg: unknown, fn: Function) => { handler = fn; } } as any, manager);
   await page.setContent('<button id="toggle">Open</button><output>closed</output><div style="height:2000px"></div><script>document.querySelector("#toggle").addEventListener("click", () => document.querySelector("output").textContent = "open")</script>');
-  const clicked = await handler({ action: 'click', selector: '#toggle', waitAfterMs: 0 });
+  const clicked = await handler({ action: 'click', selector: '#toggle', wait_after_ms: 0 });
   expect(clicked.isError).not.toBe(true);
   expect(await page.locator('output').textContent()).toBe('open');
-  const scrolled = await handler({ action: 'scrollTo', y: 400, waitAfterMs: 0 });
+  const scrolled = await handler({ action: 'scrollTo', y: 400, wait_after_ms: 0 });
   expect(scrolled.isError).not.toBe(true);
   expect(JSON.parse(scrolled.content[0].text).scrollY).toBeGreaterThanOrEqual(300);
-  const blocked = await handler({ action: 'click', selector: '#toggle', expectedUrl: 'http://unexpected.test', waitAfterMs: 0 });
+  const blocked = await handler({ action: 'click', selector: '#toggle', expected_url: 'http://unexpected.test', wait_after_ms: 0 });
   expect(blocked.isError).toBe(true);
   expect(JSON.stringify(blocked)).toContain('TARGET_CHANGED');
   await page.close();
@@ -79,7 +79,7 @@ test('spector_interact click navigation succeeds same-tab and hidden selector fa
   await page.goto('http://nav-interact.test/');
 
   const startedAt = Date.now();
-  const hiddenFail = await handler({ action: 'click', selector: '#hidden-link', waitForSelectorTimeoutMs: 300, waitAfterMs: 0 });
+  const hiddenFail = await handler({ action: 'click', selector: '#hidden-link', wait_for_selector_timeout_ms: 300, wait_after_ms: 0 });
   expect(Date.now() - startedAt).toBeLessThan(2000);
   expect(hiddenFail.isError).toBe(true);
   const failBody = JSON.parse(hiddenFail.content[0].text);
@@ -88,7 +88,7 @@ test('spector_interact click navigation succeeds same-tab and hidden selector fa
   expect(failBody.data.visible).toBe(false);
   expect(failBody.data.hiddenByAncestor).toBe('#submenu');
 
-  const navRes = await handler({ action: 'click', selector: '#go-next', waitAfterMs: 100 });
+  const navRes = await handler({ action: 'click', selector: '#go-next', wait_after_ms: 100 });
   expect(navRes.isError).not.toBe(true);
   const navBody = JSON.parse(navRes.content[0].text);
   expect(navBody.status).toBe('ok');

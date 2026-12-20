@@ -25,7 +25,7 @@ beforeAll(async () => {
   await server.connect(serverTransport);
   client = new Client({ name: 'feedback-regression', version: '1' });
   await client.connect(clientTransport);
-  await client.callTool({ name: 'spector_attach', arguments: { cdpUrl: endpoint, autoLaunch: false } });
+  await client.callTool({ name: 'spector_attach', arguments: { cdp_url: endpoint, auto_launch: false } });
 });
 afterAll(async () => { await client?.close(); await manager.disconnect(); await browser?.close(); });
 
@@ -36,7 +36,7 @@ test('actual CDP new tabs, popup, reattach and target closure preserve explicit 
   expect(await manager.ensurePage()).toBe(a);
   const popupEvent = a.waitForEvent('popup'); await a.locator('a').click(); const popup = await popupEvent;
   expect(await manager.ensurePage()).toBe(a);
-  await client.callTool({ name: 'spector_attach', arguments: { cdpUrl: endpoint, autoLaunch: false } });
+  await client.callTool({ name: 'spector_attach', arguments: { cdp_url: endpoint, auto_launch: false } });
   expect(await manager.ensurePage()).toBe(a);
   await a.close();
   const failed = await client.callTool({ name: 'spector_capture_screenshot', arguments: {} });
@@ -58,10 +58,10 @@ test('MCP returns partial responsive captures and metadata', async () => {
 
 test('failed diagnosis does not drain telemetry and reports its session-wide scope', async () => {
   manager.telemetry.addConsole('error', 'keep-on-failure');
-  const failed = await client.callTool({ name: 'spector_diagnose', arguments: { selector: '#missing', clearLogs: true } });
+  const failed = await client.callTool({ name: 'spector_diagnose', arguments: { selector: '#missing', clear_logs: true } });
   expect(failed.isError).toBe(true);
   expect(manager.telemetry.getConsoleLogs('error', false).some(log => log.text === 'keep-on-failure')).toBe(true);
-  const result = await client.callTool({ name: 'spector_diagnose', arguments: { clearLogs: false, runtimeScope: 'browser-session' } });
+  const result = await client.callTool({ name: 'spector_diagnose', arguments: { clear_logs: false, runtime_scope: 'browser-session' } });
   const report = JSON.parse((result.content as Array<{ text: string }>)[0].text);
   expect(report.runtimeHealth.scope).toBe('browser-session');
   expect(report.layoutForensics.coverage.scope).toBe('document-light-dom');
@@ -71,7 +71,7 @@ test('failed diagnosis does not drain telemetry and reports its session-wide sco
 test('point-then-annotate picker, stale detection, and before/after verify work end-to-end', async () => {
   const page = await manager.ensurePage();
   await page.setContent('<style>button{padding:15px;background:black;color:white}button:hover{background:red}</style><button id="target">Human control</button>');
-  const pending = client.callTool({ name: 'spector_picker', arguments: { action: 'pick', timeoutMs: 5000, includeScreenshot: false } });
+  const pending = client.callTool({ name: 'spector_picker', arguments: { action: 'pick', timeout_ms: 5000, include_screenshot: false } });
   await page.locator('[data-spector-picker="toolbar"]').waitFor({ state: 'attached', timeout: 2000 });
   await page.locator('#target').click();
   await page.locator('[data-spector-picker="popover"] input').waitFor({ state: 'visible', timeout: 2000 });
@@ -83,12 +83,12 @@ test('point-then-annotate picker, stale detection, and before/after verify work 
   expect(picked.note).toBe('increase padding');
   expect(picked.sections.dom.status).toBe('captured'); expect(picked.sections.screenshot.status).toBe('not_requested');
 
-  const fresh = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', includeHoverState: true, clearAfterRead: false } });
+  const fresh = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', include_hover_state: true, clear_after_read: false } });
   expect(JSON.parse((fresh.content as Array<{ text: string }>)[0].text).enrichment.hover.status).toBe('captured');
 
   // Mutate style and verify Before vs After delta
   await page.locator('#target').evaluate(el => { (el as HTMLElement).style.padding = '24px'; });
-  const verified = await client.callTool({ name: 'spector_picker', arguments: { action: 'verify', includeScreenshot: false } });
+  const verified = await client.callTool({ name: 'spector_picker', arguments: { action: 'verify', include_screenshot: false } });
   const verifyReport = JSON.parse((verified.content as Array<{ text: string }>)[0].text);
   expect(verifyReport.status).toBe('verified');
   expect(verifyReport.changed).toBe(true);
@@ -96,7 +96,7 @@ test('point-then-annotate picker, stale detection, and before/after verify work 
 
   // Replacing element marks hover enrichment stale
   await page.locator('#target').evaluate(el => { el.outerHTML = '<button id="target">Human control</button>'; });
-  const stale = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', includeHoverState: true } });
+  const stale = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', include_hover_state: true } });
   const result = JSON.parse((stale.content as Array<{ text: string }>)[0].text);
   expect(result.enrichment.hover.status).toBe('stale'); expect(result.hoverState).toBeUndefined();
 }, 15000);
@@ -106,10 +106,16 @@ test('over-budget cached images preserve pins and metadata-only recovery works',
   const image = 'A'.repeat(8 * 1024 * 1024);
   manager.addPin({ status: 'selected', role: 'pin', note: 'first', screenshotBase64: image });
   manager.addPin({ status: 'selected', role: 'pin', note: 'second', screenshotBase64: image });
-  const failed = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', clearAfterRead: true } });
-  expect(failed.isError).toBe(true); expect(JSON.stringify(failed.content)).toContain('RESOURCE_LIMIT_EXCEEDED');
+  const stored = manager.pins.getPins()!.pins;
+  expect(stored).toHaveLength(2);
+  expect(stored[0].screenshotBase64).toBeUndefined();
+  expect(stored[1].screenshotBase64).toBe(image);
+  const fetched = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', clear_after_read: false } });
+  expect(fetched.isError).not.toBe(true);
+  const fetchedContent = fetched.content as Array<{ type: string; text?: string }>;
+  expect(fetchedContent.filter(item => item.type === 'image')).toHaveLength(1);
   expect(manager.pins.getPins()!.pins).toHaveLength(2);
-  const recovered = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', includeScreenshot: false, clearAfterRead: true } });
+  const recovered = await client.callTool({ name: 'spector_picker', arguments: { action: 'get', include_screenshot: false, clear_after_read: true } });
   expect(recovered.isError).not.toBe(true);
   const content = recovered.content as Array<{ type: string; text?: string }>;
   expect(content.every(item => item.type === 'text')).toBe(true);
@@ -136,8 +142,8 @@ test('built artifact exposes the 6 core tools and performs responsive captures t
   const builtClient = new Client({ name: 'artifact-feedback', version: '1' });
   await builtClient.connect(clientTransport);
   try {
-    await builtClient.callTool({ name: 'spector_attach', arguments: { cdpUrl: endpoint, autoLaunch: false } });
-    const result = await builtClient.callTool({ name: 'spector_capture_screenshot', arguments: { selector: 'button', breakpoints: ['mobile', 'desktop'], expectedUrl: 'about:blank' } });
+    await builtClient.callTool({ name: 'spector_attach', arguments: { cdp_url: endpoint, auto_launch: false } });
+    const result = await builtClient.callTool({ name: 'spector_capture_screenshot', arguments: { selector: 'button', breakpoints: ['mobile', 'desktop'], expected_url: 'about:blank' } });
     expect(result.isError).not.toBe(true);
     const blocks = result.content as Array<{ type: string; text?: string }>;
     expect(blocks.filter(item => item.type === 'image')).toHaveLength(2);

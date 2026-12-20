@@ -133,7 +133,7 @@ async function run() {
   try {
     const attachRes = await client.callTool({
       name: 'spector_attach',
-      arguments: { cdpUrl: 'http://localhost:9222', autoSelectActiveTab: true }
+      arguments: { cdp_url: 'http://localhost:9222', auto_select_active_tab: true }
     });
     const attachJson = JSON.parse(attachRes.content[0].text);
     const attachSuccess = attachJson.status === 'connected' || Boolean(attachJson.activeTab?.url);
@@ -141,7 +141,7 @@ async function run() {
 
     const navRes = await client.callTool({
       name: 'spector_tabs',
-      arguments: { action: 'navigate', url: testUrl, waitUntil: 'networkidle' }
+      arguments: { action: 'navigate', url: testUrl, wait_until: 'networkidle' }
     });
     const navJson = JSON.parse(navRes.content[0].text);
     report('NAV-01', 'Navigates to local test fixture', navJson.activeTab?.url === testUrl);
@@ -187,7 +187,7 @@ async function run() {
 
     const scrollIntoViewRes = await client.callTool({
       name: 'spector_interact',
-      arguments: { action: 'scrollTo', selector: '#heading', waitAfterMs: 50 }
+      arguments: { action: 'scrollTo', selector: '#heading', wait_after_ms: 50 }
     });
     report('INTERACT-04', 'Scrolls selector into view', JSON.parse(scrollIntoViewRes.content[0].text).status === 'ok');
 
@@ -202,9 +202,9 @@ async function run() {
       arguments: {
         selector: '#cascade-target',
         breakpoints: ['mobile', 'desktop'],
-        consoleLevel: 'all',
-        clearLogs: true,
-        includeTokens: true
+        console_level: 'all',
+        clear_logs: true,
+        include_tokens: true
       }
     });
     const diagRaw = diagRes.content[0].text;
@@ -269,7 +269,7 @@ async function run() {
 
     const pickPromise = client.callTool({
       name: 'spector_picker',
-      arguments: { action: 'pick', timeoutMs: 8000, includeHoverState: true, role: 'target' }
+      arguments: { action: 'pick', timeout_ms: 8000, include_hover_state: true, role: 'target' }
     });
     await new Promise((r) => setTimeout(r, 250));
     await client.callTool({
@@ -280,6 +280,8 @@ async function run() {
       name: 'spector_interact',
       arguments: { action: 'click', selector: '#cascade-target' }
     });
+    await observedPage.locator('[data-spector-picker="popover"] input').waitFor({ state: 'visible', timeout: 2000 });
+    await observedPage.keyboard.press('Enter');
     const pickedRes = await pickPromise;
     const pickedJson = JSON.parse(pickedRes.content[0].text);
     const hasBlueprintStyles = Boolean(pickedJson.computedStyles?.fontFamily && pickedJson.computedStyles?.fontSize && pickedJson.computedStyles?.lineHeight);

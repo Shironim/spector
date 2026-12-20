@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { mkdtempSync, symlinkSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -46,12 +46,18 @@ describe('Spector CLI', () => {
     }
   }, 15000);
 
-  it('prints the standard MCP configuration from init', () => {
+  it('writes canonical binary MCP configuration from init', () => {
     const dir = mkdtempSync(join(tmpdir(), 'spector-init-'));
     try {
       const result = run(['init'], dir);
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain('"@dimassetoid/spector", "serve"');
+      expect(result.stdout).toContain('Antigravity Global MCP Notice');
+
+      const multi = run(['init', '--harness', 'claude,codex,opencode'], dir);
+      expect(multi.status).toBe(0);
+      expect(readFileSync(join(dir, '.mcp.json'), 'utf8')).toContain('"command": "spector"');
+      expect(readFileSync(join(dir, '.codex/config.toml'), 'utf8')).toContain('args = ["serve"]');
+      expect(readFileSync(join(dir, 'opencode.json'), 'utf8')).toContain('"command": [\n        "spector",\n        "serve"\n      ]');
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
