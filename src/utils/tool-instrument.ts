@@ -1,7 +1,7 @@
 import { logger } from './logger.js';
 import { failSafeResponse, SpectorError } from './mcp-response.js';
-import type { McpToolResponse } from '../types.js';
-import { TELEMETRY_LIMITS } from '../constants.js';
+import type { McpToolResponse } from './types.js';
+import { TELEMETRY_LIMITS } from './constants.js';
 import { enforceResponseBudget } from './result-budget.js';
 import { runWithSpectorTelemetry, SpectorTelemetryStore } from './telemetry-file.js';
 

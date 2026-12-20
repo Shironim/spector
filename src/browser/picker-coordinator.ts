@@ -7,8 +7,8 @@ import type {
   PinRole,
   PinSelectionMode,
   PinVerificationReport
-} from '../types.js';
-import { TIMEOUTS } from '../constants.js';
+} from '../utils/types.js';
+import { TIMEOUTS } from '../utils/constants.js';
 import { buildHotkeyBindingScript, buildOverlayEngineScript } from './overlay-script.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';

@@ -1,10 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CdpSessionManager } from '../browser/cdp-session.js';
-import type { McpToolContent, PickedElementInfo, PinRole, PinSelectionMode } from '../types.js';
+import type { McpToolContent, PickedElementInfo, PinRole, PinSelectionMode } from '../utils/types.js';
 import { envelopeResponse, failSafeResponse, SpectorError } from '../utils/mcp-response.js';
 import { instrumentHandler } from '../utils/tool-instrument.js';
-import { TIMEOUTS } from '../constants.js';
+import { TIMEOUTS } from '../utils/constants.js';
 import { enforceResponseBudget } from '../utils/result-budget.js';
 
 function stripImageForJson(pin: PickedElementInfo) {
@@ -66,40 +66,43 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       .string()
       .optional()
       .describe('Optional label/note attached to a programmatic snapshot when action is "snapshot"'),
-    pinId: z
+    pin_id: z
       .string()
       .optional()
       .describe('Optional pin ID to verify when action is "verify" (defaults to latest Target/Single element pin)'),
-    verifyAll: z
+    verify_all: z
       .boolean()
       .optional()
       .default(false)
       .describe('Verify all cached/baseline element pins across their respective tabs when action is "verify" (default: false)'),
-    includeScreenshot: z
+    include_screenshot: z
       .boolean()
       .optional()
       .describe('Include cropped screenshot(s); defaults to true for get/pick/verify and false for snapshot'),
-    clearAfterRead: z
+    clear_after_read: z
       .boolean()
       .optional()
       .default(true)
       .describe('Clear active pin queue after reading when action is "get" (default: true; archived to verificationBaseline for action: "verify")'),
-    includeHoverState: z
+    include_hover_state: z
       .boolean()
       .optional()
       .default(false)
       .describe('Force :hover pseudo-state via CDP to extract exact hover style deltas & transitions (default: false)'),
-    includeFocusState: z
+    include_focus_state: z
       .boolean()
       .optional()
       .default(false)
       .describe('Also enrich active-tab pin with CDP :focus-visible pseudo-state delta when action is "get" (default: false)'),
-    timeoutMs: z
+    timeout_ms: z
       .number()
+      .int()
+      .min(1000)
+      .max(300000)
       .optional()
       .default(TIMEOUTS.PICKER_HOTKEY_DEFAULT_MS)
       .describe('Timeout in milliseconds waiting for developer selection when action is "pick" (default: 30000)'),
-    includeStyles: z
+    include_styles: z
       .boolean()
       .optional()
       .default(true)
@@ -109,7 +112,7 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       .optional()
       .default('single')
       .describe('Initial pin slot role when action is "pick": "single", "target" (project A), "reference" (ref B), or "pin" (multi-pin queue)'),
-    selectionMode: z
+    selection_mode: z
       .enum(['element', 'region'])
       .optional()
       .default('element')
@@ -133,30 +136,30 @@ export function registerPickerTools(server: McpServer, manager: CdpSessionManage
       action?: 'get' | 'pick' | 'snapshot' | 'verify' | 'clear';
       selector?: string;
       note?: string;
-      pinId?: string;
-      verifyAll?: boolean;
-      includeScreenshot?: boolean;
-      clearAfterRead?: boolean;
-      includeHoverState?: boolean;
-      includeFocusState?: boolean;
-      timeoutMs?: number;
-      includeStyles?: boolean;
+      pin_id?: string;
+      verify_all?: boolean;
+      include_screenshot?: boolean;
+      clear_after_read?: boolean;
+      include_hover_state?: boolean;
+      include_focus_state?: boolean;
+      timeout_ms?: number;
+      include_styles?: boolean;
       role?: PinRole;
-      selectionMode?: PinSelectionMode;
+      selection_mode?: PinSelectionMode;
     }>('spector_picker', async ({
       action,
       selector,
       note,
-      pinId,
-      verifyAll,
-      includeScreenshot,
-      clearAfterRead,
-      includeHoverState,
-      includeFocusState,
-      timeoutMs,
-      includeStyles,
+      pin_id: pinId,
+      verify_all: verifyAll,
+      include_screenshot: includeScreenshot,
+      clear_after_read: clearAfterRead,
+      include_hover_state: includeHoverState,
+      include_focus_state: includeFocusState,
+      timeout_ms: timeoutMs,
+      include_styles: includeStyles,
       role,
-      selectionMode
+      selection_mode: selectionMode
     }) => {
       if (action === 'clear') {
         const cleared = manager.clearPins({ includeBaseline: true });

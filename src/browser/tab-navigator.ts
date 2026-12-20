@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from 'playwright-core';
-import type { ActiveTabInfo, TabInfo, TabSelectCriteria } from '../types.js';
-import { TIMEOUTS } from '../constants.js';
+import type { ActiveTabInfo, TabInfo, TabSelectCriteria } from '../utils/types.js';
+import { TIMEOUTS } from '../utils/constants.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
 import type { BrowserOperationEngine } from './operation-engine.js';
@@ -59,14 +59,39 @@ const TAB_MATCHERS: ReadonlyArray<TabMatcher> = [
 ];
 
 const BLOCKED_METADATA_HOSTS = new Set([
+  '0.0.0.0',
+  '::',
+  '[::]',
   '169.254.169.254',
   '169.254.170.2',
   '100.100.100.200',
   'metadata.google.internal',
   'metadata.goog',
+  'metadata.azure.com',
   'fd00:ec2::254',
   '[fd00:ec2::254]'
 ]);
+
+function normalizeHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/\.+$/, '');
+}
+
+function isBlockedIpv4(ip: string): boolean {
+  if (ip === '0.0.0.0') return true;
+  if (ip.startsWith('169.254.')) return true;
+  return BLOCKED_METADATA_HOSTS.has(ip);
+}
+
+function isBlockedIpv6(hostname: string): boolean {
+  const bare = hostname.startsWith('[') && hostname.endsWith(']')
+    ? hostname.slice(1, -1)
+    : hostname;
+  const lower = bare.toLowerCase();
+  if (lower === '::' || lower === 'fd00:ec2::254') return true;
+  // Link-local IPv6 fe80::/10 (fe80:: - febf::)
+  if (/^fe[89ab][0-9a-f]?:/i.test(lower)) return true;
+  return false;
+}
 
 function extractMappedIpv4(hostname: string): string | null {
   const bare = hostname.startsWith('[') && hostname.endsWith(']')
@@ -133,9 +158,14 @@ export function validateNavigationUrl(rawUrl: string, currentUrl?: string, allow
     );
   }
 
-  const host = parsed.hostname.toLowerCase();
+  const host = normalizeHost(parsed.hostname);
   const mappedIpv4 = extractMappedIpv4(host);
-  if (BLOCKED_METADATA_HOSTS.has(host) || (mappedIpv4 !== null && BLOCKED_METADATA_HOSTS.has(mappedIpv4))) {
+  if (
+    BLOCKED_METADATA_HOSTS.has(host) ||
+    isBlockedIpv4(host) ||
+    isBlockedIpv6(host) ||
+    (mappedIpv4 !== null && isBlockedIpv4(mappedIpv4))
+  ) {
     throw new SpectorError(
       'NAVIGATION_DENIED',
       `Navigation to internal metadata host "${host}" is blocked.`
@@ -281,6 +311,10 @@ export class TabNavigator {
           newPage,
           async () => {
             await newPage.goto(resolvedUrl, { waitUntil, timeout });
+            const landedUrl = this.deps.pageUrl(newPage);
+            if (landedUrl && landedUrl !== 'about:blank') {
+              validateNavigationUrl(landedUrl, currentUrl);
+            }
             if (waitUntil === 'domcontentloaded') {
               await new Promise(resolve => setTimeout(resolve, TIMEOUTS.SETTLING_DELAY_MS));
             }
@@ -308,6 +342,10 @@ export class TabNavigator {
       currentPage,
       async () => {
         await currentPage.goto(resolvedUrl, { waitUntil, timeout });
+        const landedUrl = this.deps.pageUrl(currentPage);
+        if (landedUrl && landedUrl !== 'about:blank') {
+          validateNavigationUrl(landedUrl, currentUrl);
+        }
         if (waitUntil === 'domcontentloaded') {
           await new Promise(resolve => setTimeout(resolve, TIMEOUTS.SETTLING_DELAY_MS));
         }

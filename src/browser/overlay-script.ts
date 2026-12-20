@@ -1,6 +1,6 @@
 import { IN_BROWSER_CSS_SELECTOR_FN } from '../utils/selector.js';
 import { BLUEPRINT_LIMITS, IN_BROWSER_BLUEPRINT_EXTRACTOR_FN } from '../analyzers/design-blueprint.js';
-import { TOKEN_BUDGETS } from '../constants.js';
+import { TOKEN_BUDGETS } from '../utils/constants.js';
 
 export const OVERLAY_VERSION = 6;
 

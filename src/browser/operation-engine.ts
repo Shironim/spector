@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Frame, Page } from 'playwright-core';
-import { TIMEOUTS, TOKEN_BUDGETS } from '../constants.js';
+import { TIMEOUTS, TOKEN_BUDGETS } from '../utils/constants.js';
 import { SpectorError } from '../utils/mcp-response.js';
 
 interface OperationContext { page: Page; active: boolean; controller: AbortController; deadline: number }

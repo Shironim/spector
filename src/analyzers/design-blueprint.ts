@@ -1,5 +1,5 @@
-import type { ComparisonDiff, PickedElementInfo } from '../types.js';
-import { TOKEN_BUDGETS } from '../constants.js';
+import type { ComparisonDiff, PickedElementInfo } from '../utils/types.js';
+import { TOKEN_BUDGETS } from '../utils/constants.js';
 import { IN_BROWSER_SANITIZE_PATH_FN } from '../utils/selector.js';
 
 export const IN_BROWSER_BLUEPRINT_EXTRACTOR_FN = `

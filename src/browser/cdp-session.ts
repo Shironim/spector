@@ -9,19 +9,19 @@ import type {
   ScreenshotWaitUntil,
   TabInfo,
   TabSelectCriteria
-} from '../types.js';
-import { type BreakpointPreset, TIMEOUTS } from '../constants.js';
+} from '../utils/types.js';
+import { type BreakpointPreset, TIMEOUTS } from '../utils/constants.js';
 import { TelemetryStore } from './telemetry-store.js';
 import { PinStore } from './pin-store.js';
 import { DiagnoseBaselineStore } from './diagnose-baseline.js';
-import { extractCdpPort, launchChromeForCdp, resolveIsolatedCdpUrl, resolveSharedCdpUrl, validateCdpEndpoint } from './chrome-launcher.js';
+import { extractCdpPort, launchChromeForCdp, resolveIsolatedCdpUrl, resolveSharedCdpUrl } from './chrome-launcher.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
 import { BrowserOperationEngine } from './operation-engine.js';
 import { DocumentRegistry } from './document-registry.js';
 import { RenderCapture } from './render-capture.js';
 import { PickerEvidence } from './picker-evidence.js';
-import { TabNavigator, validateNavigationUrl } from './tab-navigator.js';
+import { TabNavigator } from './tab-navigator.js';
 import { PickerCoordinator } from './picker-coordinator.js';
 import { evaluateInPage, getCdpTargetInfo, setMainFrameCorrupted } from '../utils/cdp.js';
 
@@ -191,8 +191,6 @@ export class CdpSessionManager {
       viewport: await evaluateInPage(page, () => ({ width: innerWidth, height: innerHeight })),
       capturedAt: new Date().toISOString() };
   }
-
-  public constructor() {}
 
   public static getInstance(): CdpSessionManager {
     if (!CdpSessionManager.instance) {

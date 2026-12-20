@@ -1,5 +1,5 @@
-import type { ConsoleLogEntry, NetworkLogEntry } from '../types.js';
-import { TELEMETRY_LIMITS, TOKEN_BUDGETS } from '../constants.js';
+import type { ConsoleLogEntry, NetworkLogEntry } from '../utils/types.js';
+import { TELEMETRY_LIMITS, TOKEN_BUDGETS } from '../utils/constants.js';
 
 const INLINE_SECRET_SEGMENT_RE =
   /((?:password|passwd|access[_-]?token|refresh[_-]?token|token|secret|api[_-]?key|private[_-]?key|authorization|auth|bearer|credentials|credit[_-]?card|cvv)[=:/])[^/&#?\s]+/gi;

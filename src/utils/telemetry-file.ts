@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { McpToolResponse } from '../types.js';
+import type { McpToolResponse } from './types.js';
 import { logger } from './logger.js';
 
 export type SpectorDomainValue = string | number | boolean;

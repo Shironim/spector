@@ -1,6 +1,6 @@
 import type { CDPSession, Page } from 'playwright-core';
-import type { CssCascadeEntry, CssCascadeReport, PseudoStateDelta } from '../types.js';
-import { TIMEOUTS } from '../constants.js';
+import type { CssCascadeEntry, CssCascadeReport, PseudoStateDelta } from '../utils/types.js';
+import { TIMEOUTS } from '../utils/constants.js';
 import { escapeTailwindSelector } from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { evaluateInPage, withCdpSession } from '../utils/cdp.js';

@@ -6,8 +6,8 @@ import type {
   PinForensicsSummary,
   PinLayoutIssue,
   PinVerificationReport
-} from '../types.js';
-import { TIMEOUTS } from '../constants.js';
+} from '../utils/types.js';
+import { TIMEOUTS } from '../utils/constants.js';
 import { evaluateInPage } from '../utils/cdp.js';
 import { escapeTailwindSelector, IN_BROWSER_CSS_SELECTOR_FN } from '../utils/selector.js';
 import { explainCssCascade } from './cdp-styles.js';

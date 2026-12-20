@@ -1,9 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { CdpSessionManager } from '../browser/cdp-session.js';
-import type { McpToolContent, ScreenshotWaitUntil } from '../types.js';
+import type { McpToolContent, ScreenshotWaitUntil } from '../utils/types.js';
 import { SpectorError } from '../utils/mcp-response.js';
-import type { BreakpointPreset } from '../constants.js';
+import type { BreakpointPreset } from '../utils/constants.js';
 import { instrumentHandler } from '../utils/tool-instrument.js';
 import { evaluateInPage } from '../utils/cdp.js';
 import { enforceResponseBudget } from '../utils/result-budget.js';
@@ -18,49 +18,52 @@ export function registerInspectTools(
       .string()
       .optional()
       .describe('Element selector to capture at each requested breakpoint'),
-    expectedUrl: z.string().optional().describe('Exact expected URL, including query and hash; checked before and after capture'),
-    fullPage: z
+    expected_url: z.string().optional().describe('Exact expected URL, including query and hash; checked before and after capture'),
+    full_page: z
       .boolean()
       .optional()
       .default(false)
       .describe('Capture entire scrollable page height (default: false)'),
     breakpoints: z
       .array(z.enum(['mobile', 'tablet', 'desktop']))
+      .max(3)
       .optional()
       .describe('Optional responsive viewport presets to capture (mobile=375x812, tablet=768x1024, desktop=1440x900). Restores original viewport afterward.'),
     viewport: z
       .enum(['mobile', 'tablet', 'desktop'])
       .optional()
       .describe('Optional single viewport preset to emulate for the capture (mobile=375x812, tablet=768x1024, desktop=1440x900). Restores original viewport afterward. Ignored when breakpoints is provided.'),
-    colorScheme: z
+    color_scheme: z
       .enum(['light', 'dark'])
       .optional()
       .describe('Optional prefers-color-scheme media emulation for the capture (restored afterward).'),
-    colorSchemes: z
+    color_schemes: z
       .array(z.enum(['light', 'dark']))
+      .max(2)
       .optional()
       .describe('Optional batch of prefers-color-scheme themes to capture in one call (e.g. ["light", "dark"]). Overrides colorScheme when provided.'),
-    reducedMotion: z
+    reduced_motion: z
       .boolean()
       .optional()
       .describe('Optional prefers-reduced-motion media emulation for the capture (restored afterward).'),
-    hideDevtoolsOverlays: z
+    hide_devtools_overlays: z
       .boolean()
       .optional()
       .default(false)
       .describe('Temporarily hide common framework DevTools overlays (Nuxt, Vue, Next.js, Vite, TanStack) during capture and restore afterward (default: false).'),
-    hideSelectors: z
-      .array(z.string())
+    hide_selectors: z
+      .array(z.string().max(256))
+      .max(32)
       .optional()
       .describe('Optional CSS selectors to temporarily hide during screenshot capture and restore afterward.'),
-    timeoutMs: z
+    timeout_ms: z
       .number()
       .int()
       .min(1000)
       .max(120000)
       .optional()
       .describe('Optional screenshot capture timeout in milliseconds (default: 15000).'),
-    waitUntil: z
+    wait_until: z
       .enum(['none', 'domcontentloaded', 'load', 'networkidle'])
       .optional()
       .describe('Optional page load state to wait for before capturing ("none" default, "domcontentloaded", "load", or "networkidle").'),
@@ -93,20 +96,20 @@ export function registerInspectTools(
     },
     instrumentHandler<{
       selector?: string;
-      expectedUrl?: string;
-      fullPage?: boolean;
+      expected_url?: string;
+      full_page?: boolean;
       breakpoints?: BreakpointPreset[];
       viewport?: BreakpointPreset;
-      colorScheme?: 'light' | 'dark';
-      colorSchemes?: Array<'light' | 'dark'>;
-      reducedMotion?: boolean;
-      hideDevtoolsOverlays?: boolean;
-      hideSelectors?: string[];
-      timeoutMs?: number;
-      waitUntil?: ScreenshotWaitUntil;
+      color_scheme?: 'light' | 'dark';
+      color_schemes?: Array<'light' | 'dark'>;
+      reduced_motion?: boolean;
+      hide_devtools_overlays?: boolean;
+      hide_selectors?: string[];
+      timeout_ms?: number;
+      wait_until?: ScreenshotWaitUntil;
       format?: 'png' | 'jpeg' | 'webp';
       quality?: number;
-    }>('spector_capture_screenshot', async ({ selector, expectedUrl, fullPage, breakpoints, viewport, colorScheme, colorSchemes, reducedMotion, hideDevtoolsOverlays, hideSelectors, timeoutMs, waitUntil, format, quality }) => {
+    }>('spector_capture_screenshot', async ({ selector, expected_url: expectedUrl, full_page: fullPage, breakpoints, viewport, color_scheme: colorScheme, color_schemes: colorSchemes, reduced_motion: reducedMotion, hide_devtools_overlays: hideDevtoolsOverlays, hide_selectors: hideSelectors, timeout_ms: timeoutMs, wait_until: waitUntil, format, quality }) => {
       const imageFormat = format ?? 'png';
       const mimeType = `image/${imageFormat}` as const;
       const page = await manager.ensurePage();
@@ -246,6 +249,6 @@ export function registerInspectTools(
       return effectiveHideSelectors.length > 0
         ? await manager.withHiddenSelectors(effectiveHideSelectors, runCapture, page)
         : await runCapture();
-    }, (operation, args) => manager.runBrowserOperation(operation, false, args.timeoutMs))
+    }, (operation, args) => manager.runBrowserOperation(operation, false, args.timeout_ms))
   );
 }

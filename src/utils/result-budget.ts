@@ -1,5 +1,5 @@
-import type { McpToolResponse } from '../types.js';
-import { TOKEN_BUDGETS } from '../constants.js';
+import type { McpToolResponse } from './types.js';
+import { TOKEN_BUDGETS } from './constants.js';
 import { SpectorError } from './mcp-response.js';
 
 const verifiedDefaultResponses = new WeakSet<McpToolResponse>();

@@ -1,5 +1,5 @@
-import type { ComparisonDiff, PickedElementInfo, PinQueueSummary } from '../types.js';
-import { TOKEN_BUDGETS } from '../constants.js';
+import type { ComparisonDiff, PickedElementInfo, PinQueueSummary } from '../utils/types.js';
+import { TOKEN_BUDGETS } from '../utils/constants.js';
 import { computeComparisonDiff } from '../analyzers/design-blueprint.js';
 
 const MAX_QUEUE_SCREENSHOT_BYTES = 12 * 1024 * 1024;

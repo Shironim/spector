@@ -1,5 +1,5 @@
 import type { Page } from 'playwright-core';
-import type { PerformanceLongTaskItem, PerformanceMetricsReport } from '../types.js';
+import type { PerformanceLongTaskItem, PerformanceMetricsReport } from '../utils/types.js';
 import { evaluateInPage } from '../utils/cdp.js';
 
 export const MAX_LONG_TASK_ENTRIES = 10;

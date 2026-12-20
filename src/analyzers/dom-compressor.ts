@@ -1,5 +1,5 @@
 import type { Page } from 'playwright-core';
-import { TELEMETRY_LIMITS, TOKEN_BUDGETS } from '../constants.js';
+import { TELEMETRY_LIMITS, TOKEN_BUDGETS } from '../utils/constants.js';
 import { evaluateInPage } from '../utils/cdp.js';
 
 export interface DomTreeOptions {

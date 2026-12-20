@@ -1,4 +1,4 @@
-import type { DiagnoseDelta, DiagnoseReport, DiagnoseSummaryCounts } from '../types.js';
+import type { DiagnoseDelta, DiagnoseReport, DiagnoseSummaryCounts } from '../utils/types.js';
 
 interface BaselineEntry {
   counts: DiagnoseSummaryCounts;

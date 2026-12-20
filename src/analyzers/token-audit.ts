@@ -1,9 +1,9 @@
 import type { Page } from 'playwright-core';
-import type { DesignTokenAuditReport } from '../types.js';
+import type { DesignTokenAuditReport } from '../utils/types.js';
 import { evaluateInPage } from '../utils/cdp.js';
 import { escapeTailwindSelector, IN_BROWSER_STYLE_AND_VISIBILITY_FN } from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
-import { TOKEN_BUDGETS } from '../constants.js';
+import { TOKEN_BUDGETS } from '../utils/constants.js';
 
 export interface TokenAuditOptions {
   rootSelector?: string;

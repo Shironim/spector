@@ -4,10 +4,10 @@ import { z } from 'zod';
 
 export const SPECTOR_INSTRUCTIONS = `Spector MCP Server — Physical Chrome CDP Visual Annotation & UI Forensics (6 tools).
 Guidelines:
-1. ATTACH MODES: Attach via spector_attach using cdpUrl='http://localhost:9222' (default), 'auto' (isolated ephemeral port/profile per window), or 'shared' / SPECTOR_SHARED_CHROME=1 (1 shared Chromium process with isolated BrowserContext per window; optional sessionKey & headless). Developers can also launch a ready Chrome session via \`spector live\`.
+1. ATTACH MODES: Attach via spector_attach using cdp_url='http://localhost:9222' (default), 'auto' (isolated ephemeral port/profile per window), or 'shared' / SPECTOR_SHARED_CHROME=1 (1 shared Chromium process with isolated BrowserContext per window; optional session_id & headless). Developers can also launch a ready Chrome session via \`spector live\`.
 2. POINT-AND-PROMPT FAST PATH: Whenever the user mentions an Alt+P pinned element ("this element", "compare these pins"), call spector_picker({ action: "get" }) first; after editing source, verify Before vs After diffs via spector_picker({ action: "verify" }).
-3. LAYOUT, A11Y & CASCADE FORENSICS: Use spector_diagnose (default detail="compact") for overflow/clipping traps, WCAG 2.2 contrast & tiered touch targets (<24px error, 24-43px advisory), DOM->sourceFile mapping, CDP CSS cascade, multi-theme colorSchemes, and session delta checks.
-4. VISUAL CHECKS & TABS: Use spector_tabs to switch/navigate local routes (clearLogsOnNavigate defaults true), spector_interact for lightweight click/hover/scrollTo triggers, and spector_capture_screenshot for breakpoint & theme PNGs.`;
+3. LAYOUT, A11Y & CASCADE FORENSICS: Use spector_diagnose (default verbosity="compact") for overflow/clipping traps, WCAG 2.2 contrast & tiered touch targets (<24px error, 24-43px advisory), DOM->sourceFile mapping, CDP CSS cascade, multi-theme color_schemes, and session delta checks.
+4. VISUAL CHECKS & TABS: Use spector_tabs to switch/navigate local routes (clear_logs_on_navigate defaults true), spector_interact for lightweight click/hover/scrollTo triggers, and spector_capture_screenshot for breakpoint & theme PNGs.`;
 
 interface SpectorPromptDefinition<TShape extends Record<string, z.ZodTypeAny>> {
   name: string;
@@ -40,8 +40,8 @@ const INSPECT_PINNED_UI_PROMPT: SpectorPromptDefinition<{
             type: 'text',
             text: [
               'Inspect the developer-pinned UI element(s):',
-              `1. Call \`spector_picker\` with \`{ action: "get", includeHoverState: ${hoverBool} }\` to retrieve the Design Blueprint, CSS overrides, auto-forensics, and pin selector/sourceFile.`,
-              '2. Call `spector_diagnose` with `{ selector: "<pinned-selector>", runtimeScope: "current-document" }` to inspect `cssCascade` and `targetLayout` for the pinned element (and pass `rootSelector: "<modal-or-container-selector>"` if scoping the layout/a11y scan to an open modal or container) alongside runtime console/network health.',
+              `1. Call \`spector_picker\` with \`{ action: "get", include_hover_state: ${hoverBool} }\` to retrieve the Design Blueprint, CSS overrides, auto-forensics, and pin selector/sourceFile.`,
+              '2. Call `spector_diagnose` with `{ selector: "<pinned-selector>", runtime_scope: "current-document" }` to inspect `cssCascade` and `targetLayout` for the pinned element (and pass `root_selector: "<modal-or-container-selector>"` if scoping the layout/a11y scan to an open modal or container) alongside runtime console/network health.',
               '3. Summarize root causes anchored to returned `sourceFile` and CSS properties before proposing edits.',
             ].join('\n'),
           },
@@ -78,10 +78,10 @@ const AUDIT_RESPONSIVE_LAYOUT_PROMPT: SpectorPromptDefinition<{
       steps.push('1. Call `spector_tabs({ action: "list" })` (or `spector_attach`) to confirm the active local dev tab.');
     }
     steps.push(
-      `2. Call \`spector_diagnose\` with \`{ breakpoints: ${bpJson}, colorSchemes: ["light", "dark"], runtimeScope: "current-document" }\` to surface overflow/clipping culprits, WCAG 2.2 contrast/touch-target failures, and console/network errors.`
+      `2. Call \`spector_diagnose\` with \`{ breakpoints: ${bpJson}, color_schemes: ["light", "dark"], runtime_scope: "current-document" }\` to surface overflow/clipping culprits, WCAG 2.2 contrast/touch-target failures, and console/network errors.`
     );
     steps.push(
-      `3. Call \`spector_capture_screenshot\` with \`{ breakpoints: ${bpJson}, colorSchemes: ["light", "dark"], hideDevtoolsOverlays: true }\` to visually verify layout and theme rendering.`
+      `3. Call \`spector_capture_screenshot\` with \`{ breakpoints: ${bpJson}, color_schemes: ["light", "dark"], hide_devtools_overlays: true }\` to visually verify layout and theme rendering.`
     );
     steps.push('4. Group findings by severity with CSS selectors and mapped `sourceFile` locations.');
     return {
@@ -109,7 +109,7 @@ const VERIFY_UI_FIX_PROMPT: SpectorPromptDefinition<{
     pinId: z.string().optional().describe('Optional pin ID to verify (defaults to latest Target/Single pin).'),
   },
   render: ({ pinId }) => {
-    const verifyArgs = pinId?.trim() ? `{ action: "verify", pinId: ${JSON.stringify(pinId.trim())} }` : `{ action: "verify" }`;
+    const verifyArgs = pinId?.trim() ? `{ action: "verify", pin_id: ${JSON.stringify(pinId.trim())} }` : `{ action: "verify" }`;
     return {
       description: VERIFY_UI_FIX_PROMPT.description,
       messages: [
@@ -120,7 +120,7 @@ const VERIFY_UI_FIX_PROMPT: SpectorPromptDefinition<{
             text: [
               'Verify that UI edits resolved the issue with zero regressions:',
               `1. Call \`spector_picker\` with \`${verifyArgs}\` to compare Before vs After bounding rects (\`rectDelta\`), computed styles (\`styleChanges\`), and \`forensicsDelta\`.`,
-              '2. Call `spector_diagnose({ runtimeScope: "current-document" })` to confirm zero new overflow, contrast, or runtime console/network errors in the session `delta`.',
+              '2. Call `spector_diagnose({ runtime_scope: "current-document" })` to confirm zero new overflow, contrast, or runtime console/network errors in the session `delta`.',
               '3. Report exact resolved vs remaining items without claiming visual perfection beyond observed measurements.',
             ].join('\n'),
           },

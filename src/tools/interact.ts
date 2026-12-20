@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { CdpSessionManager } from '../browser/cdp-session.js';
 import { escapeTailwindSelector, isPlaywrightSelectorEngine } from '../utils/selector.js';
 import { jsonResponse, SpectorError } from '../utils/mcp-response.js';
-import { TIMEOUTS } from '../constants.js';
+import { TIMEOUTS } from '../utils/constants.js';
 import { instrumentHandler } from '../utils/tool-instrument.js';
 import { evaluateInPage } from '../utils/cdp.js';
 import { diagnoseInteractSelector, throwElementNotReady } from '../browser/interact-diagnostics.js';
@@ -29,11 +29,11 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
       .number()
       .optional()
       .describe('Vertical pixel offset for action:"scrollTo" when selector is omitted'),
-    expectedUrl: z
+    expected_url: z
       .string()
       .optional()
       .describe('Optional exact URL guard checked before performing the interaction'),
-    waitAfterMs: z
+    wait_after_ms: z
       .number()
       .int()
       .min(0)
@@ -41,14 +41,14 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
       .optional()
       .default(150)
       .describe('Optional settle delay in milliseconds after triggering the UI state (default: 150, max: 3000)'),
-    waitForSelectorTimeoutMs: z
+    wait_for_selector_timeout_ms: z
       .number()
       .int()
       .min(100)
       .max(15000)
       .optional()
       .describe('Optional timeout in milliseconds waiting for selector visibility before failing with DOM/candidate diagnostics (default: min(timeoutMs, 2000))'),
-    timeoutMs: z
+    timeout_ms: z
       .number()
       .int()
       .min(500)
@@ -77,13 +77,13 @@ export function registerInteractTool(server: McpServer, manager: CdpSessionManag
       value?: string;
       key?: string;
       y?: number;
-      expectedUrl?: string;
-      waitAfterMs?: number;
-      waitForSelectorTimeoutMs?: number;
-      timeoutMs?: number;
+      expected_url?: string;
+      wait_after_ms?: number;
+      wait_for_selector_timeout_ms?: number;
+      timeout_ms?: number;
     }>(
       'spector_interact',
-      async ({ action, selector, value, key, y, expectedUrl, waitAfterMs, waitForSelectorTimeoutMs, timeoutMs }) => {
+      async ({ action, selector, value, key, y, expected_url: expectedUrl, wait_after_ms: waitAfterMs, wait_for_selector_timeout_ms: waitForSelectorTimeoutMs, timeout_ms: timeoutMs }) => {
         const rawSelector = selector?.trim() || undefined;
         const rawKey = key?.trim() || undefined;
         if ((action === 'click' || action === 'hover' || action === 'fill') && !rawSelector) {

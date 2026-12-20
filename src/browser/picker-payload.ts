@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TOKEN_BUDGETS } from '../constants.js';
+import { TOKEN_BUDGETS } from '../utils/constants.js';
 import { SpectorError } from '../utils/mcp-response.js';
 
 const text = z.string().max(4096);

@@ -248,10 +248,10 @@ async function main() {
     return shutdownPromise;
   };
 
-  process.once('SIGINT', shutdown);
-  process.once('SIGTERM', shutdown);
-  process.stdin.once('end', shutdown);
-  server.server.onclose = shutdown;
+  process.once('SIGINT', () => void shutdown());
+  process.once('SIGTERM', () => void shutdown());
+  process.stdin.once('end', () => void shutdown());
+  server.server.onclose = () => void shutdown();
 }
 
 const isDirectExecution = (() => {

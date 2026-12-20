@@ -1,4 +1,4 @@
-import type { McpToolResponse, SpectorErrorCode } from '../types.js';
+import type { McpToolResponse, SpectorErrorCode } from './types.js';
 
 export class SpectorError extends Error {
   public readonly details?: Record<string, unknown>;

@@ -9,17 +9,17 @@ export function registerSessionTools(
   manager: CdpSessionManager
 ): void {
   const attachSchema = {
-    cdpUrl: z
+    cdp_url: z
       .string()
       .optional()
       .default('http://localhost:9222')
       .describe('Chrome remote debugging endpoint on localhost (e.g. "http://localhost:9222", "auto" for isolated per-window port/profile, or "shared" for 1 shared Chromium process with an isolated BrowserContext per window)'),
-    autoSelectActiveTab: z
+    auto_select_active_tab: z
       .boolean()
       .optional()
       .default(true)
       .describe('On first connection select the last tab in context order. Reattach preserves the selected target.'),
-    autoLaunch: z
+    auto_launch: z
       .boolean()
       .optional()
       .default(true)
@@ -27,11 +27,11 @@ export function registerSessionTools(
     headless: z
       .boolean()
       .optional()
-      .describe('Launch Chrome in headless mode (--headless=new) when autoLaunch spawns a new instance. Defaults to auto-detecting headless on Linux when DISPLAY/WAYLAND_DISPLAY is unset.'),
-    sessionKey: z
+      .describe('Launch Chrome in headless mode (--headless=new) when auto_launch spawns a new instance. Defaults to auto-detecting headless on Linux when DISPLAY/WAYLAND_DISPLAY is unset.'),
+    session_id: z
       .string()
       .optional()
-      .describe('Optional workspace or window key to isolate the Chrome user-data-dir profile across parallel windows.')
+      .describe('Optional workspace or window identifier to isolate the Chrome user-data-dir profile across parallel windows.')
   };
 
   server.registerTool(
@@ -47,10 +47,10 @@ export function registerSessionTools(
         openWorldHint: false
       }
     },
-    instrumentHandler<{ cdpUrl?: string; autoSelectActiveTab?: boolean; autoLaunch?: boolean; headless?: boolean; sessionKey?: string }>(
+    instrumentHandler<{ cdp_url?: string; auto_select_active_tab?: boolean; auto_launch?: boolean; headless?: boolean; session_id?: string }>(
       'spector_attach',
-      async ({ cdpUrl, autoSelectActiveTab, autoLaunch, headless, sessionKey }) => {
-        const result = await manager.attach(cdpUrl, autoSelectActiveTab ?? true, autoLaunch ?? true, headless, sessionKey);
+      async ({ cdp_url: cdpUrl, auto_select_active_tab: autoSelectActiveTab, auto_launch: autoLaunch, headless, session_id: sessionId }) => {
+        const result = await manager.attach(cdpUrl, autoSelectActiveTab ?? true, autoLaunch ?? true, headless, sessionId);
         return jsonResponse({
           status: 'connected',
           ...(result.cdpUrl ? { cdpUrl: result.cdpUrl } : {}),
@@ -72,6 +72,8 @@ export function registerSessionTools(
       .describe('"list" lists open tabs; "select" switches active tab; "navigate" loads a localhost/same-origin URL (or relative path); "reload" reloads the active tab (defaults to "select" when index/url/title/latest is provided, otherwise "list")'),
     index: z
       .number()
+      .int()
+      .min(0)
       .optional()
       .describe('Target tab index (from spector_tabs action:"list" output) when action is "select"'),
     url: z
@@ -86,24 +88,24 @@ export function registerSessionTools(
       .boolean()
       .optional()
       .describe('Select the newest/last tab in browser context order when action is "select"'),
-    waitUntil: z
+    wait_until: z
       .enum(['load', 'domcontentloaded', 'networkidle'])
       .optional()
       .default('load')
       .describe('Lifecycle event to wait for when action is "navigate" or "reload" (default: "load")'),
-    openInNewTab: z
+    open_in_new_tab: z
       .boolean()
       .optional()
       .default(false)
       .describe('Open the navigated URL in a new tab and switch to it when action is "navigate" (default: false)'),
-    timeoutMs: z
+    timeout_ms: z
       .number()
       .int()
       .min(500)
       .max(60000)
       .optional()
       .describe('Optional navigation/reload timeout in milliseconds (default: 15000)'),
-    clearLogsOnNavigate: z
+    clear_logs_on_navigate: z
       .boolean()
       .optional()
       .default(true)
@@ -129,13 +131,13 @@ export function registerSessionTools(
       url?: string;
       title?: string;
       latest?: boolean;
-      waitUntil?: 'load' | 'domcontentloaded' | 'networkidle';
-      openInNewTab?: boolean;
-      timeoutMs?: number;
-      clearLogsOnNavigate?: boolean;
+      wait_until?: 'load' | 'domcontentloaded' | 'networkidle';
+      open_in_new_tab?: boolean;
+      timeout_ms?: number;
+      clear_logs_on_navigate?: boolean;
     }>(
       'spector_tabs',
-      async ({ action, index, url, title, latest, waitUntil, openInNewTab, timeoutMs, clearLogsOnNavigate }) => {
+      async ({ action, index, url, title, latest, wait_until: waitUntil, open_in_new_tab: openInNewTab, timeout_ms: timeoutMs, clear_logs_on_navigate: clearLogsOnNavigate }) => {
         const effectiveAction =
           action ?? (index !== undefined || url !== undefined || title !== undefined || latest === true ? 'select' : 'list');
         if (effectiveAction === 'list') {

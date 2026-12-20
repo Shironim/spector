@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Page, Frame, CDPSession } from 'playwright-core';
-import { TIMEOUTS, TOKEN_BUDGETS, VIEWPORT_PRESETS, type BreakpointPreset } from '../constants.js';
-import type { EmulatedMediaOptions, ScreenshotWaitUntil } from '../types.js';
+import { TIMEOUTS, TOKEN_BUDGETS, VIEWPORT_PRESETS, type BreakpointPreset } from '../utils/constants.js';
+import type { EmulatedMediaOptions, ScreenshotWaitUntil } from '../utils/types.js';
 import { escapeTailwindSelector } from '../utils/selector.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
@@ -192,8 +192,10 @@ export class RenderCapture {
         { details: { pixels, limitPixels: TOKEN_BUDGETS.MAX_SCREENSHOT_PIXELS } });
     }
     const cdpTimeout = remaining();
+    // Reserve brief headroom inside the operation deadline so withCdpSession can fire and detach cleanly.
+    const sessionTimeout = cdpTimeout > 40 ? cdpTimeout - 20 : cdpTimeout;
     try {
-      return await withCdpSession(page, cdpTimeout, 'Screenshot capture', async (cdp) => {
+      return await withCdpSession(page, sessionTimeout, 'Screenshot capture', async (cdp) => {
         // Pause script execution during compositor readback so continuous rAF/canvas loops cannot starve fullPage capture.
         let scriptPaused = false;
         try {
@@ -262,6 +264,7 @@ export class RenderCapture {
       const cdp = await page.context().newCDPSession(page);
       const results: T[] = [];
       let operationError: unknown;
+      let restoreFailure: Error | undefined;
       try {
         for (const bp of breakpoints) {
           this.assertTarget(page, operationUrl, navigated);
@@ -308,13 +311,14 @@ export class RenderCapture {
               error: restoreError instanceof Error ? restoreError.message : String(restoreError)
             });
           } else {
-            throw new AggregateError(
+            restoreFailure = new AggregateError(
               [restoreError],
               'Breakpoint audit failed to restore the original viewport.'
             );
           }
         }
       }
+      if (restoreFailure) throw restoreFailure;
       return results;
     };
     return this.operations.run(operationPage, async () => {
@@ -344,9 +348,11 @@ export class RenderCapture {
     return this.operations.run(target, async () => {
       const cdp = await target.context().newCDPSession(target);
       let hasOperationError = false;
+      let restoreFailure: Error | undefined;
+      let result!: T;
       try {
         await cdp.send('Emulation.setEmulatedMedia', { features });
-        return await runner();
+        result = await runner();
       } catch (error) {
         hasOperationError = true;
         throw error;
@@ -361,13 +367,15 @@ export class RenderCapture {
           } else {
             const isClosed = typeof (target as { isClosed?: unknown }).isClosed === 'function' && target.isClosed();
             if (!isClosed) {
-              throw restoreError;
+              restoreFailure = restoreError instanceof Error ? restoreError : new Error(String(restoreError));
             }
           }
         } finally {
           await cdp.detach().catch(() => {});
         }
       }
+      if (restoreFailure !== undefined) throw restoreFailure;
+      return result;
     });
   }
 

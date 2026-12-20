@@ -14,9 +14,9 @@ import type {
   DiagnoseReport,
   DiagnoseRuntimeScope,
   ThemeAuditItem
-} from '../types.js';
+} from '../utils/types.js';
 import { jsonResponse } from '../utils/mcp-response.js';
-import { TIMEOUTS, TOKEN_BUDGETS, type BreakpointPreset } from '../constants.js';
+import { TIMEOUTS, TOKEN_BUDGETS, type BreakpointPreset } from '../utils/constants.js';
 import { instrumentHandler } from '../utils/tool-instrument.js';
 import { enforceResponseBudget } from '../utils/result-budget.js';
 import { evaluateInPage } from '../utils/cdp.js';
@@ -30,11 +30,11 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       .string()
       .optional()
       .describe('Optional target CSS selector to explain CSS cascade winners/overridden rules via CDP CSS.getMatchedStylesForNode'),
-    rootSelector: z
+    root_selector: z
       .string()
       .optional()
       .describe('Optional root CSS selector to scope layout forensics scanning (e.g. "main", "#checkout-modal") instead of scanning the entire body'),
-    maxElements: z
+    max_elements: z
       .number()
       .int()
       .min(1)
@@ -44,48 +44,50 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       .describe(`Optional cap on visible elements visited during layout forensics (default: ${TOKEN_BUDGETS.DEFAULT_DIAGNOSE_MAX_ELEMENTS}, max: ${TOKEN_BUDGETS.MAX_DIAGNOSE_MAX_ELEMENTS})`),
     breakpoints: z
       .array(z.enum(['mobile', 'tablet', 'desktop']))
+      .max(3)
       .optional()
       .describe('Optional viewports to audit for horizontal overflow (mobile=375x812, tablet=768x1024, desktop=1440x900). Restores original viewport afterward.'),
-    consoleLevel: z
+    console_level: z
       .enum(['error', 'warn', 'all'])
       .optional()
       .default('error')
       .describe('Console log severity filter (default: "error")'),
-    clearLogs: z
+    clear_logs: z
       .boolean()
       .optional()
       .default(false)
       .describe('Clear returned console/failed-network logs from buffer after reading (default: false; pass true to drain buffer)'),
-    includeCascade: z
+    include_cascade: z
       .boolean()
       .optional()
       .default(true)
       .describe('Run CSS cascade inspection when selector is provided (default: true)'),
-    includeAccessibility: z
+    include_accessibility: z
       .boolean()
       .optional()
       .default(true)
       .describe('Run WCAG 2.2 AA contrast, missing accessible names, heading hierarchy, and tiered mobile touch-target (<24px error, 24-43px advisory) audit (default: true)'),
-    includeTokens: z
+    include_tokens: z
       .boolean()
       .optional()
       .default(false)
       .describe('Include quantitative design-token distribution (typography, colors, radii, spacing, :root CSS variables, slopSignals) for UI consistency auditing (default: false)'),
-    includePerformance: z
+    include_performance: z
       .boolean()
       .optional()
       .default(false)
       .describe('Include lightweight navigation timing (TTFB, DOMContentLoaded, load), CLS, long tasks, and live DOM node count (default: false)'),
-    cascadeProperties: z
-      .array(z.string())
+    cascade_properties: z
+      .array(z.string().max(64))
+      .max(64)
       .optional()
       .describe('Optional list of CSS property names to inspect in cssCascade (defaults to Spector core layout/visual properties).'),
-    runtimeScope: z
+    runtime_scope: z
       .enum(['current-document', 'active-tab', 'browser-session'])
       .optional()
       .default('active-tab')
       .describe('Scope for consoleErrors and failedNetwork logs: "current-document" isolates to current navigation/documentId, "active-tab" (default) isolates to the selected tab, "browser-session" includes all attached tabs'),
-    detail: z
+    verbosity: z
       .enum(['compact', 'full', 'delta', 'interactive'])
       .optional()
       .default('compact')
@@ -94,15 +96,16 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
       .enum(['mobile', 'tablet', 'desktop'])
       .optional()
       .describe('Optional viewport preset to emulate for the primary diagnosis (mobile=375x812, tablet=768x1024, desktop=1440x900). Restores original viewport afterward.'),
-    colorScheme: z
+    color_scheme: z
       .enum(['light', 'dark'])
       .optional()
       .describe('Optional prefers-color-scheme media emulation during diagnosis (restored afterward).'),
-    colorSchemes: z
+    color_schemes: z
       .array(z.enum(['light', 'dark']))
+      .max(2)
       .optional()
       .describe('Optional batch of prefers-color-scheme themes to audit in one call (e.g. ["light", "dark"]). Overrides colorScheme when provided; note that prefers-color-scheme emulation does not toggle class-only .dark switches.'),
-    reducedMotion: z
+    reduced_motion: z
       .boolean()
       .optional()
       .describe('Optional prefers-reduced-motion media emulation during diagnosis (restored afterward).')
@@ -123,23 +126,23 @@ export function registerDiagnoseTool(server: McpServer, manager: CdpSessionManag
     },
     instrumentHandler<{
       selector?: string;
-      rootSelector?: string;
-      maxElements?: number;
+      root_selector?: string;
+      max_elements?: number;
       breakpoints?: BreakpointPreset[];
-      consoleLevel?: 'error' | 'warn' | 'all';
-      clearLogs?: boolean;
-      includeCascade?: boolean;
-      includeAccessibility?: boolean;
-      includeTokens?: boolean;
-      includePerformance?: boolean;
-      cascadeProperties?: string[];
-      runtimeScope?: DiagnoseRuntimeScope;
-      detail?: DiagnoseDetailMode;
+      console_level?: 'error' | 'warn' | 'all';
+      clear_logs?: boolean;
+      include_cascade?: boolean;
+      include_accessibility?: boolean;
+      include_tokens?: boolean;
+      include_performance?: boolean;
+      cascade_properties?: string[];
+      runtime_scope?: DiagnoseRuntimeScope;
+      verbosity?: DiagnoseDetailMode;
       viewport?: BreakpointPreset;
-      colorScheme?: 'light' | 'dark';
-      colorSchemes?: Array<'light' | 'dark'>;
-      reducedMotion?: boolean;
-    }>('spector_diagnose', async ({ selector, rootSelector, maxElements, breakpoints, consoleLevel, clearLogs, includeCascade, includeAccessibility, includeTokens, includePerformance, cascadeProperties, runtimeScope, detail, viewport, colorScheme, colorSchemes, reducedMotion }) => {
+      color_scheme?: 'light' | 'dark';
+      color_schemes?: Array<'light' | 'dark'>;
+      reduced_motion?: boolean;
+    }>('spector_diagnose', async ({ selector, root_selector: rootSelector, max_elements: maxElements, breakpoints, console_level: consoleLevel, clear_logs: clearLogs, include_cascade: includeCascade, include_accessibility: includeAccessibility, include_tokens: includeTokens, include_performance: includePerformance, cascade_properties: cascadeProperties, runtime_scope: runtimeScope, verbosity: detail, viewport, color_scheme: colorScheme, color_schemes: colorSchemes, reduced_motion: reducedMotion }) => {
       const page = await manager.ensurePage();
       const operationUrl = manager.pageUrl(page);
 

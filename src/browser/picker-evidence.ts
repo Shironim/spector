@@ -1,5 +1,5 @@
 import type { Page } from 'playwright-core';
-import type { PickedElementInfo } from '../types.js';
+import type { PickedElementInfo } from '../utils/types.js';
 import type { BrowserPickedPin } from './picker-payload.js';
 import type { DocumentRegistry } from './document-registry.js';
 import type { PinStore } from './pin-store.js';
@@ -11,7 +11,7 @@ import { escapeTailwindSelector } from '../utils/selector.js';
 import { evaluateInPage } from '../utils/cdp.js';
 import { SpectorError } from '../utils/mcp-response.js';
 import { logger } from '../utils/logger.js';
-import { TIMEOUTS } from '../constants.js';
+import { TIMEOUTS } from '../utils/constants.js';
 
 export class PickerEvidence {
   public constructor(

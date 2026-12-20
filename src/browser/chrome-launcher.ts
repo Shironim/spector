@@ -5,7 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { TIMEOUTS } from '../constants.js';
+import { TIMEOUTS } from '../utils/constants.js';
 import { SpectorError } from '../utils/mcp-response.js';
 
 const ALLOWED_CDP_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);

@@ -66,19 +66,6 @@ function getCssSelector(el) {
     }
   };
 
-  if (el.id) {
-    const idSel = '#' + CSS.escape(el.id);
-    if (isUnique(idSel)) return idSel;
-  }
-
-  for (const attr of ['data-testid', 'data-test', 'data-cy']) {
-    const val = el.getAttribute(attr);
-    if (val) {
-      const attrSel = '[' + attr + '="' + CSS.escape(val) + '"]';
-      if (isUnique(attrSel)) return attrSel;
-    }
-  }
-
   const path = [];
   let curr = el;
   while (curr && curr.nodeType === 1 && curr !== document.body && curr !== document.documentElement) {

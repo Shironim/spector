@@ -37,17 +37,17 @@ description: Use when inspecting a live local Chrome UI via Spector MCP — retr
 
 ### High-Signal Traps
 
-- **\`selector\` vs \`rootSelector\` (\`spector_diagnose\`):** \`selector\` targets \`cssCascade\` and \`targetLayout\` for one element; \`rootSelector\` scopes the layout/a11y DOM scan to a subtree (e.g., an open modal or \`main\`).
-- **\`colorSchemes\` vs class-only \`.dark\`:** \`colorSchemes\` emulates CSS \`prefers-color-scheme\` media queries and does **not** toggle class-based \`.dark\` theme switches; click the app's theme toggle via \`spector_interact\` if needed.
+- **\`selector\` vs \`root_selector\` (\`spector_diagnose\`):** \`selector\` targets \`cssCascade\` and \`targetLayout\` for one element; \`root_selector\` scopes the layout/a11y DOM scan to a subtree (e.g., an open modal or \`main\`).
+- **\`color_schemes\` vs class-only \`.dark\`:** \`color_schemes\` emulates CSS \`prefers-color-scheme\` media queries and does **not** toggle class-based \`.dark\` theme switches; click the app's theme toggle via \`spector_interact\` if needed.
 - **\`TARGET_CHANGED\` recovery:** If the attached tab navigates across origins or closes, re-select the active tab with \`spector_tabs({ action: "select", latest: true })\` (or \`"list"\`) before retrying.
 
 ---
 
 ## 3. Common Workflows
 
-- **Point-and-Prompt + Verify:** \`spector_picker({ action: "get", includeHoverState: true })\` → edit code → \`spector_picker({ action: "verify" })\`.
-- **Full Page Audit:** \`spector_diagnose({ breakpoints: ["mobile", "desktop"], runtimeScope: "current-document" })\` → edit code → re-run \`spector_diagnose\` to inspect the \`delta\` block.
-- **Clean Multi-Theme Screenshot:** \`spector_capture_screenshot({ breakpoints: ["mobile", "desktop"], colorSchemes: ["light", "dark"], hideDevtoolsOverlays: true })\`.
+- **Point-and-Prompt + Verify:** \`spector_picker({ action: "get", include_hover_state: true })\` → edit code → \`spector_picker({ action: "verify" })\`.
+- **Full Page Audit:** \`spector_diagnose({ breakpoints: ["mobile", "desktop"], runtime_scope: "current-document" })\` → edit code → re-run \`spector_diagnose\` to inspect the \`delta\` block.
+- **Clean Multi-Theme Screenshot:** \`spector_capture_screenshot({ breakpoints: ["mobile", "desktop"], color_schemes: ["light", "dark"], hide_devtools_overlays: true })\`.
 `;
 
 export type SpectorHarness = 'antigravity' | 'claude' | 'codex' | 'opencode';

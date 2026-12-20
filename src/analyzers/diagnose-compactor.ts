@@ -6,7 +6,7 @@ import type {
   LayoutForensicsReport,
   ThemeAuditItem,
   TouchTargetIssueItem
-} from '../types.js';
+} from '../utils/types.js';
 import { normalizeSelectorPattern } from '../utils/selector.js';
 
 export interface GroupedIssue<T> {

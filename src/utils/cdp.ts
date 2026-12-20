@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from 'playwright-core';
-import { TIMEOUTS } from '../constants.js';
+import { TIMEOUTS } from './constants.js';
 import { SpectorError } from './mcp-response.js';
 
 export interface CdpTargetInfo {
@@ -123,9 +123,10 @@ export async function withCdpSession<T>(
 ): Promise<T> {
   let cdp: CDPSession | undefined;
   let timedOut = false;
+  let pendingDetach: Promise<void> | undefined;
   const sessionPromise = page.context().newCDPSession(page).then(session => {
     if (timedOut) {
-      void session.detach().catch(() => {});
+      pendingDetach = session.detach().catch(() => {});
     } else {
       cdp = session;
     }
@@ -144,6 +145,16 @@ export async function withCdpSession<T>(
   } finally {
     if (cdp) {
       await cdp.detach().catch(() => {});
+    } else if (pendingDetach) {
+      await pendingDetach;
+    } else if (timedOut) {
+      // Flush an already-resolved newCDPSession microtask so detach completes before returning.
+      await Promise.resolve();
+      if (pendingDetach) {
+        await (pendingDetach as Promise<void>);
+      } else if (cdp) {
+        await (cdp as CDPSession).detach().catch(() => {});
+      }
     }
   }
 }
