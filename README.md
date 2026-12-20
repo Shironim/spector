@@ -121,12 +121,17 @@ Spector communicates over `stdin`/`stdout` (internal logs write to `stderr`). La
 
 Full parameter contracts, engine invariants, and resource budgets live in **[docs/feature/README.md](docs/feature/README.md)**.
 
+### Architecture & Analyzer Note
+
+Shared types and constants live under `src/utils/types.ts` and `src/utils/constants.ts` (legacy root re-exports preserved), enforced by ESLint `import-x/no-restricted-paths`. Pure deterministic correlation helpers (`correlateConsoleAndNetworkErrors`, `summarizeResponsiveOverflowSweep`) are available in `src/analyzers/error-correlation.ts` and covered by unit tests (not yet wired into live `spector_diagnose` output).
+
 ---
 
 ## Development
 
 ```sh
 bun install
+bun run lint
 bun test tests/unit
 bunx --no-install tsc --noEmit
 bun run build

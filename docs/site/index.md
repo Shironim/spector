@@ -1,7 +1,7 @@
 ---
 title: Introduction
 description: Visual inspection, design annotation, and CSS forensics for live Chrome sessions.
-badge: v1.2.1
+badge: v1.2.5
 ---
 
 **Spector** (`@dimassetoid/spector`) is an MCP server that connects an AI coding agent to a local Google Chrome session over Chrome DevTools Protocol (CDP). Inspect a live page, select an element with `Alt + P`, capture a design blueprint, and compare the same element after code changes.
